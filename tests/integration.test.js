@@ -98,7 +98,7 @@ async function aguardarBoot(w) {
 
   await T('rodapé mostra v1.5.7', async () => {
     const { w } = await novoApp();
-    eq(w.document.getElementById('footer-version').textContent, 'v1.5.9');
+    eq(w.document.getElementById('footer-version').textContent, 'v1.5.10');
   });
 
   /* ── 2. abas com novos rótulos/ícones (5.1) ── */
@@ -602,18 +602,26 @@ async function aguardarBoot(w) {
     ok(aj && aj.vagaIdManual === 'OVERBOOKING' && aj.statusManual == null, 'placement gravado; status intacto');
   });
 
-  await T('D9 placement OVERBOOKING sobrevive à reimportação; voltar limpa só o placement', async () => {
+  // v1.5.10 (decisão do Doug, 21/12/2026): posição manual é otimização, não regra. O overbooking manual
+  // segura entre redesenhos, mas um relatório novo reorganiza o mapa; havendo vaga, a reserva sobe. O STATUS
+  // manual continua sagrado (regra 4).
+  await T('D9 overbooking manual segura no redesenho; relatório novo sobe a reserva se há vaga; status sobrevive', async () => {
     const { w } = await novoApp();
     await w.importarPDF(w.parsear(montarPDF()));
     await sleep(20);
     await w.salvarStatusManual('30001', 'aguardando'); await sleep(10);
     await w.salvarAjuste('30001', 'OVERBOOKING'); await sleep(10);
-    await w.importarPDF(w.parsear(montarPDF())); await sleep(20);
+    w.renderMapa();
     let aj = (await w.dbGetAll('ajustes')).find(a => String(a.nro) === '30001');
-    ok(aj && aj.vagaIdManual === 'OVERBOOKING' && aj.statusManual === 'aguardando', 'placement + status sobrevivem');
+    ok(aj && aj.vagaIdManual === 'OVERBOOKING' && aj.statusManual === 'aguardando', 'placement + status gravados');
+    ok(w.getUltimaAlocacao().overflow.some(r => String(r.nro) === '30001'), 'redesenhar não tira do overbooking');
+    await w.importarPDF(w.parsear(montarPDF())); await sleep(40);
+    aj = (await w.dbGetAll('ajustes')).find(a => String(a.nro) === '30001');
+    ok(aj && aj.vagaIdManual == null && aj.statusManual === 'aguardando', 'posição reorganizada, status intacto');
+    ok(!w.getUltimaAlocacao().overflow.length, 'subiu para uma vaga');
     await w.voltarAoAutomatico('30001'); await sleep(20);
     aj = (await w.dbGetAll('ajustes')).find(a => String(a.nro) === '30001');
-    ok(aj && aj.vagaIdManual == null && aj.statusManual === 'aguardando', 'voltar limpa placement, mantém status');
+    ok(aj && aj.statusManual === 'aguardando', 'voltar ao automático mantém o status');
   });
 
   /* ── 16. v1.4.0 — status "enviado" derivado + histórico/prancheta + seleção ── */

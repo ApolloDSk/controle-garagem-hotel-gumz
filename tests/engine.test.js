@@ -60,7 +60,9 @@ const EXPORTS = [
   'ajusteTemEdicao','grupoApto','excessoCarrosPorApto','calcularPendencias','mapaMotosPorReserva','isoDataChave',
   'ORDEM_VAGAS_PADRAO',
   // v1.5.9
-  'extrairOrigemOTA','canalAmigavel','chavesVazias','valoresChaves'
+  'extrairOrigemOTA','canalAmigavel','chavesVazias','valoresChaves',
+  // v1.5.10
+  'reencaixarInteligente'
 ];
 const E = new Function(code + '\nreturn {' + EXPORTS.join(',') + '};')();
 
@@ -746,7 +748,7 @@ t('D10 sem_garagem + placement: sem_garagem vence (sai do mapa)', () => {
   ok(!([].concat(...aloc.linhasP, ...aloc.linhasG)).some(x => x.nro === '1'));
 });
 
-t('APP_VERSION é v1.5.9', () => { eq(E.APP_VERSION, 'v1.5.9'); });
+t('APP_VERSION é v1.5.10', () => { eq(E.APP_VERSION, 'v1.5.10'); });
 
 /* ════════════ v1.5.3 — ferramentas ════════════ */
 // Motos: 2 = 1 vaga de carro (cross-reserva); ímpar sozinha em vaga de carro
@@ -782,7 +784,7 @@ t('5.2 matchBusca: não casa quando nada bate', () => { ok(!E.matchBusca({ nomeC
 t('5.2 matchBusca: termo vazio → false', () => { ok(!E.matchBusca({ nomeCompleto: 'ANA' }, '')); });
 
 // Vagas extras
-t('5.3 placementExtra reconhece EXTRA1/2/3', () => { ok(E.placementExtra('EXTRA1')); ok(E.placementExtra('EXTRA3')); ok(!E.placementExtra('EXTRA4')); ok(!E.placementExtra('P1')); });
+t('5.3 placementExtra reconhece EXTRA1 a EXTRA5 (v1.5.10)', () => { ok(E.placementExtra('EXTRA1')); ok(E.placementExtra('EXTRA3')); ok(E.placementExtra('EXTRA5')); ok(!E.placementExtra('EXTRA6')); ok(!E.placementExtra('P1')); });
 t('5.3 aplicarAjustes: EXTRA1 ocupa vaga extra e NÃO conta nas vagas normais', () => {
   const r1 = { nro: '1', garagem: 'azul_pequeno', entrada: D('05/06/26'), saida: D('08/06/26'), nomeCompleto: 'Ana', apto: '1' };
   const aloc = E.aplicarAjustes([r1], { '1': { vagaIdManual: 'EXTRA1' } });
@@ -793,7 +795,8 @@ t('5.3 aplicarAjustes: EXTRA1 ocupa vaga extra e NÃO conta nas vagas normais', 
 t('5.3 extrasEmUso / proximaExtraLivre', () => {
   const ex = { EXTRA1: [{}], EXTRA2: [], EXTRA3: [] };
   eq(E.extrasEmUso(ex), 1); eq(E.proximaExtraLivre(ex), 'EXTRA2');
-  eq(E.proximaExtraLivre({ EXTRA1: [{}], EXTRA2: [{}], EXTRA3: [{}] }), null);
+  eq(E.proximaExtraLivre({ EXTRA1: [{}], EXTRA2: [{}], EXTRA3: [{}] }), 'EXTRA4', 'v1.5.10: são 5');
+  eq(E.proximaExtraLivre({ EXTRA1: [{}], EXTRA2: [{}], EXTRA3: [{}], EXTRA4: [{}], EXTRA5: [{}] }), null);
 });
 
 // Reserva manual
@@ -1209,10 +1212,11 @@ t('5.4 extraLivreNoPeriodo: acha a 1ª extra livre no período (não só a vazia
   };
   eq(E.extraLivreNoPeriodo(extras, res), 'EXTRA2', 'pula a ocupada no período, acha a livre no período');
 });
-t('5.4 extraLivreNoPeriodo: 3 ocupadas no período → null (mostra desabilitada com razão)', () => {
+t('5.4 extraLivreNoPeriodo: as 5 ocupadas no período → null (mostra desabilitada com razão)', () => {
   const res = { nro: '1', entrada: D('05/06/26'), saida: D('08/06/26') };
   const oc = [{ nro: '9', entrada: D('05/06/26'), saida: D('09/06/26') }];
-  eq(E.extraLivreNoPeriodo({ EXTRA1: oc, EXTRA2: oc, EXTRA3: oc }, res), null);
+  eq(E.extraLivreNoPeriodo({ EXTRA1: oc, EXTRA2: oc, EXTRA3: oc }, res), 'EXTRA4');
+  eq(E.extraLivreNoPeriodo({ EXTRA1: oc, EXTRA2: oc, EXTRA3: oc, EXTRA4: oc, EXTRA5: oc }, res), null);
 });
 t('5.4 extraSlotLivreParaSelf: a própria reserva não conta como ocupante', () => {
   const res = { nro: '1', entrada: D('05/06/26'), saida: D('08/06/26') };
@@ -1932,6 +1936,85 @@ t('1.5.9 G sem linhaPMS (dado antigo) → não dá p/ distinguir → alerta (not
 t('1.5.9 G mesmo nº + mesmo apto ATRIBUÍDO repetido continua alertando', () => {
   const rs = E.parsear([blocoOTA('41010', '210', 'WHATSAPP', 'GARAGEM PEQUENO'), blocoOTA('41010', '210', 'WHATSAPP', 'GARAGEM PEQUENO')].join('\n'));
   eq(E.detectarDuplicatas(rs).length, 1);
+});
+
+/* ════════════ v1.5.10 — reencaixe inteligente ════════════ */
+const dz = (n) => new Date(2027, 0, 1 + n);
+const rz = (nro, e, s, garagem, extra) => Object.assign({ id: nro, nro, apto: nro, vagaIdx: 1, garagem: garagem || 'azul_pequeno', entrada: dz(e), saida: dz(s), nomeCompleto: 'H ' + nro, origem: 'WhatsApp' }, extra || {});
+const ondeZ = (al, nro) => {
+  const tem = l => (l || []).some(x => x._motoSlot ? [x.res1, x.res2].some(m => m && m.nro === nro) : x.nro === nro);
+  for (let i = 0; i < 18; i++) if (tem(al.linhasP[i])) return 'P' + (i + 1);
+  for (let i = 0; i < 14; i++) if (tem(al.linhasG[i])) return 'G' + (i + 1);
+  for (const k of E.EXTRAS_IDS) if (tem(al.extras[k])) return k;
+  return tem(al.overflow) ? 'OVERBOOKING' : null;
+};
+// ocupa todas as vagas, menos as `livres` primeiras P, durante 60 dias com hospedados
+const cheia = (livres) => { const o = [], aj = {}; for (let i = 0; i < 32; i++) { if (i < livres) continue; const v = i < 18 ? 'P' + (i + 1) : 'G' + (i - 17); o.push(rz('F' + i, 0, 60, 'azul_pequeno', { ehHospedado: true })); aj['F' + i] = { vagaIdManual: v }; } return { o, aj }; };
+// aplica, reencaixa e devolve o mapa final (como o app faz)
+const passo = (rs, aj, lay) => { const al = E.aplicarAjustes(rs, aj, lay || null, {}); const re = E.reencaixarInteligente(al); if (!re.movidos.length) return { al, re }; Object.keys(aj).forEach(k => { if (re.layout[k] && aj[k].vagaIdManual && aj[k].vagaIdManual !== re.layout[k].v) aj[k].vagaIdManual = null; }); return { al: E.aplicarAjustes(rs, aj, re.layout, {}), re, antes: al }; };
+
+t('1.5.10 CASO RELATADO: aguardando mais longa (fixada à mão) não segura a vaga de uma confirmada', () => {
+  for (const [e, s] of [[5, 15], [2, 9], [8, 20]]) {
+    const { o, aj } = cheia(1);
+    const rs = o.concat([rz('AG', e, s, 'amarelo'), rz('CF', 7, 9)]); aj.AG = { vagaIdManual: 'P1' };
+    eq(ondeZ(E.aplicarAjustes(rs, aj, null, {}), 'CF'), 'OVERBOOKING', 'reproduz o defeito da v1.5.9');
+    const { al } = passo(rs, aj); eq(ondeZ(al, 'CF'), 'P1'); eq(ondeZ(al, 'AG'), 'OVERBOOKING');
+  }
+});
+t('1.5.10 hospedado > confirmada: quem está na casa fica com a vaga', () => {
+  const { o, aj } = cheia(1);
+  const rs = o.concat([rz('CF', 5, 15), rz('HO', 7, 9, 'azul_pequeno', { ehHospedado: true })]); aj.CF = { vagaIdManual: 'P1' }; aj.HO = { vagaIdManual: 'OVERBOOKING' };
+  const { al } = passo(rs, aj); eq(ondeZ(al, 'HO'), 'P1'); eq(ondeZ(al, 'CF'), 'OVERBOOKING');
+});
+t('1.5.10 mesmo nível: quem já está na vaga NÃO cai (confirmada e aguardando)', () => {
+  for (const g of ['azul_pequeno', 'amarelo']) {
+    const { o, aj } = cheia(1);
+    const rs = o.concat([rz('A', 5, 7, g), rz('B', 4, 30, g)]); aj.A = { vagaIdManual: 'P1' }; aj.B = { vagaIdManual: 'OVERBOOKING' };
+    const { re, al } = passo(rs, aj); eq(re.movidos.length, 0); eq(ondeZ(al, 'A'), 'P1');
+  }
+});
+t('1.5.10 EXEMPLO DO DOUG: sai a de 4, a seguinte muda de vaga, entra a de 5 e a que chega no dia em que a de 5 sai', () => {
+  const { o, aj } = cheia(2);
+  // P1: [0,4) QUATRO + [4,8) SEGUINTE · P2: ocupada até o dia 4 e depois do 8 · fora: CINCO [0,5) e DEPOIS [5,9)
+  const rs = o.concat([rz('QUATRO', 0, 4), rz('SEGUINTE', 4, 8), rz('P2A', 0, 4), rz('P2B', 9, 20), rz('CINCO', 0, 5), rz('DEPOIS', 5, 9)]);
+  Object.assign(aj, { QUATRO: { vagaIdManual: 'P1' }, SEGUINTE: { vagaIdManual: 'P1' }, P2A: { vagaIdManual: 'P2' }, P2B: { vagaIdManual: 'P2' }, CINCO: { vagaIdManual: 'OVERBOOKING' }, DEPOIS: { vagaIdManual: 'OVERBOOKING' } });
+  aj.QUATRO = { statusManual: 'sem_garagem' };
+  const { al, re } = passo(rs, aj);
+  eq(ondeZ(al, 'CINCO'), 'P1'); eq(ondeZ(al, 'DEPOIS'), 'P1'); eq(ondeZ(al, 'SEGUINTE'), 'P2', 'a seguinte foi movida para abrir espaço');
+  eq(ondeZ(al, 'P2A'), 'P2'); eq(re.saiuOver, 2); eq(re.movidos.length, 3, 'ninguém mais se mexe');
+});
+t('1.5.10 vaga extra sobe para a normal quando libera; ninguém é mandado para a extra', () => {
+  const { o, aj } = cheia(1);
+  const rs = o.concat([rz('SAI', 0, 9), rz('EX', 1, 5), rz('EX2', 1, 5, 'amarelo')]); aj.EX = { vagaIdManual: 'EXTRA4' }; aj.EX2 = { vagaIdManual: 'EXTRA5' }; aj.SAI = { statusManual: 'sem_garagem' };
+  const { al, re } = passo(rs, aj); eq(ondeZ(al, 'EX'), 'P1', 'confirmada primeiro'); eq(ondeZ(al, 'EX2'), 'EXTRA5', 'não coube: fica onde estava'); eq(re.saiuExtra, 1);
+});
+t('1.5.10 só a VAGA muda: status, datas e garagem intactos; determinístico; 2ª rodada não mexe em nada', () => {
+  const mk = () => { const { o, aj } = cheia(2); const rs = o.concat([rz('A', 0, 4), rz('B', 4, 8, 'amarelo'), rz('C', 2, 6, 'azul_grande'), rz('D', 6, 9, 'azul_moto'), rz('E1', 6, 8, 'azul_moto')]); aj.C = { vagaIdManual: 'OVERBOOKING' }; aj.D = { vagaIdManual: 'OVERBOOKING' }; aj.E1 = { vagaIdManual: 'OVERBOOKING' }; return { rs, aj }; };
+  const a = mk(), b = mk(); const foto = r => [r.nro, +r.entrada, +r.saida, r.garagem].join('|'); const antes = a.rs.map(foto).join();
+  const x = passo(a.rs, a.aj), y = passo(b.rs, b.aj);
+  eq(a.rs.map(foto).join(), antes); eq(JSON.stringify(x.re.layout), JSON.stringify(y.re.layout));
+  eq(E.verificarSobreposicoes(x.al).length, 0); eq(E.reencaixarInteligente(x.al).movidos.length, 0);
+});
+t('1.5.10 grande só vai para vaga pequena se não houver como abrir uma grande', () => {
+  const { o, aj } = cheia(1); const rs = o.filter(r => r.nro !== 'F18').concat([rz('PEQ', 3, 8), rz('GDE', 3, 8, 'azul_grande')]); delete aj.F18;
+  aj.PEQ = { vagaIdManual: 'G1' }; aj.GDE = { vagaIdManual: 'OVERBOOKING' };
+  const { al } = passo(rs, aj); eq(ondeZ(al, 'GDE'), 'G1'); eq(ondeZ(al, 'PEQ'), 'P1');
+});
+t('1.5.10 quem já foi embora não é puxado do overbooking', () => {
+  const rs = [rz('VELHA', 0, 3)]; const al = E.aplicarAjustes(rs, { VELHA: { vagaIdManual: 'OVERBOOKING' } }, null, {});
+  eq(E.reencaixarInteligente(al, { hoje: dz(10) }).movidos.length, 0); eq(E.reencaixarInteligente(al, { hoje: dz(1) }).movidos.length, 1);
+});
+t('1.5.10 desempenho e invariantes: 300 reservas em mapa lotado, < 1 s, sem sobreposição e sem furar prioridade', () => {
+  let sd = 7; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; let pior = 0;
+  const nivel = x => x.ehHospedado ? 3 : (x._motoSlot || x._statusEfetivo !== 'aguardando') ? 2 : 1;
+  for (let k = 0; k < 12; k++) {
+    const rs = []; const aj = {};
+    for (let i = 0; i < 300; i++) { const e = Math.floor(rnd() * 40); rs.push(rz('r' + i, e, e + 1 + Math.floor(rnd() * 9), rnd() < .4 ? 'amarelo' : rnd() < .8 ? 'azul_pequeno' : 'azul_grande')); if (rnd() < .1) aj['r' + i] = { vagaIdManual: rnd() < .5 ? 'OVERBOOKING' : 'P' + (1 + Math.floor(rnd() * 18)) }; }
+    const base = E.aplicarAjustes(rs, aj, null, {}); const t0 = Date.now(); E.reencaixarInteligente(base); pior = Math.max(pior, Date.now() - t0);
+    const { al } = passo(rs, aj); eq(E.verificarSobreposicoes(al).length, 0);
+    al.overflow.forEach(f => [...al.linhasP, ...al.linhasG].forEach(l => { const c = l.filter(x => E.sobrepoe(x, f)); ok(!c.every(x => nivel(x) < nivel(f)), 'prioridade furada: ' + f.nro); }));
+  }
+  ok(pior < 1000, 'pior tempo ' + pior + ' ms');
 });
 
 /* ── runner (suporta testes async) ── */

@@ -1,7 +1,7 @@
 # PLANEJAMENTO.md — Reserva de Garagem do Hotel Gumz
 
 > Roadmap em **3 níveis**. Manter sempre atualizado ao fim de cada versão.
-> Versão atual: **v1.5.9** (entregue 28/10/2026) · Próximo: **executável desktop** (patch próprio; armazenamento em local fixo entre versões). Demais exigem infraestrutura (ou amostras de outros PMSs).
+> Versão atual: **v1.5.10** (27/12/2026) · Próximo: usar no hotel e depois **integrar ao GarageSpot** (executável descartado em 28/10/2026). Demais exigem infraestrutura (ou amostras de outros PMSs).
 
 ---
 

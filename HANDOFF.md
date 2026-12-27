@@ -4,7 +4,11 @@
 > `PLANEJAMENTO.md` e o `RELATORIO-*` mais recente. A memória vive **nos arquivos**, não na conversa.
 
 ## Estado atual
-- **Versão entregue: v1.5.9** (28/10/2026) — DB v6, **sem store novo** (campos opcionais `localizador`/
+- **Versão entregue: v1.5.10** (27/12/2026) — reencaixe inteligente automático, prioridade da confirmada
+  garantida, 5 vagas extras, "sem garagem" em grupo. Tags `pre-v1.5.10` e `v1.5.10`. Ver `RELATORIO-v1.5.10.md` e
+  a seção "Comportamentos da v1.5.10" do `CLAUDE.md`. Testes 531/531. **PRÓXIMO:** validar no hotel e integrar ao
+  GarageSpot (o executável foi descartado).
+- **Versão anterior: v1.5.9** (28/10/2026) — DB v6, **sem store novo** (campos opcionais `localizador`/
   `canalOTA`/`linhaPMS` na reserva e `tipo` no `envios`). Ver `RELATORIO-v1.5.9.md` e a seção
   "Comportamentos da v1.5.9" do `CLAUDE.md`. Tags `pre-v1.5.9` e `v1.5.9`. ⚠ Feita em **retomada** (o
   notebook reiniciou no meio; o trabalho parcial não commitado foi conferido e continuado — caso B).

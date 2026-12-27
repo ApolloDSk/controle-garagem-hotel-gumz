@@ -598,7 +598,29 @@ Garage Spot** (a chave é o `nro` do PMS).
   identidade: quartos diferentes (#27316 APF × TST) não alertam; a **mesma linha** repetida alerta; sem
   `linhaPMS` (dado antigo) → não dá p/ distinguir → **alerta** (princípio de notificar).
 
+## Comportamentos da v1.5.10 a preservar (reencaixe inteligente, 5 extras, grupo)
+
+> **DB segue v6, sem store novo.** O log do reencaixe usa a chave `EXC:reencaixe` no store `ajustes` (só histórico).
+
+- **10.1 REENCAIXE AUTOMÁTICO QUANDO O ESPAÇO MUDA** (`pedirReencaixe(motivo)` → consumido em
+  `computarAlocacao` → `reencaixarInteligente`, puro). Gatilhos: sem garagem, status, volta de "sem garagem",
+  voltar ao automático, reserva manual (+/−), "usar o PMS", importação. ⚠ **ARRASTE e "colocar na extra" NUNCA
+  disparam** (a regra 6.2 continua valendo para o arraste).
+- **10.2 ORDEM DE DECISÃO:** hospedado > confirmado > aguardando → quem já está em vaga normal não cai por causa
+  de outro do MESMO nível → mais reservas (aguardando: diárias + canal) → menos mudanças.
+- **10.3 POSIÇÃO MANUAL É OTIMIZAÇÃO, NÃO REGRA** (decisão do Doug, 21/12/2026; **substitui** "ajuste manual de
+  posição nunca muda" da v1.3.0/v1.5.0/8.4): o reencaixe pode mover ✋ e overbooking manual. **Status manual,
+  datas e dados continuam intocáveis.**
+- **10.4** Ninguém vai para EXTRA automaticamente; quem está nela sobe se couber. Extras: `EXTRAS_IDS` (5).
+- **10.5** Resumo + Ver no mapa + Desfazer (vale enquanto o mapa for o que o reencaixe deixou) + log. Mapa que não
+  confere é descartado.
+- **10.6 GRUPO:** `grupoDetalheHTML`/`aplicarGrupo` gravam em lote e reencaixam UMA vez. `onStatusChange` com vários
+  carros também.
+
 ## Versão atual
+
+**v1.5.10** — **reencaixe inteligente + confirmada sempre à frente da aguardando + 5 extras + "sem garagem" em
+grupo** (DB v6). Testes **531/531** (351 engine + 105 jsdom + 75 Playwright). Ver `RELATORIO-v1.5.10.md`.
 
 **v1.5.9** — **nº OTA correto (Origem, nunca o localizador) + chaves `[ota]`/`[canal]` + "Copiar mensagem" no
 Detalhe com marca de contatado + busca no Contato + Limpar preservando Gestão/telefones/histórico + reserva

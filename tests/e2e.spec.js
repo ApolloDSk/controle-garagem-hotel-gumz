@@ -66,7 +66,7 @@ async function importarComandas(page, txt) {
 
 test('smoke: carrega, rodapé v1.5.1, abas (Mapa/Contato/Gestão), dois slots', async ({ page }) => {
   await boot(page);
-  await expect(page.locator('#footer-version')).toHaveText('v1.5.9');
+  await expect(page.locator('#footer-version')).toHaveText('v1.5.10');
   await expect(page.locator('#tab-mapa')).toContainText('Mapa de Reservas');
   await expect(page.locator('#tab-mapa svg.tab-ico')).toHaveCount(1);
   await expect(page.locator('#tab-contato svg.tab-ico.wa')).toHaveCount(1);
@@ -918,7 +918,8 @@ test('v1.5.6 (6.3) duplicata: selo nos 2 → clicar isola o par → x dispensa o
   await page.waitForSelector('#mapa-container .dup-badge');
   await expect(page.locator('#mapa-container .dup-badge')).toHaveCount(2); // selo nos dois blocos
   // clicar no selo isola o par (escurece o resto)
-  await page.locator('#mapa-container .dup-badge').first().click();
+  // canto esquerdo do selo (o ⧉): com a fonte substituta o centro pode cair no ✕, que dispensa o par
+  await page.locator('#mapa-container .dup-badge').first().click({ position: { x: 3, y: 7 } });
   await expect(page.locator('#mapa-wrapper.dup-isolando')).toHaveCount(1);
   await expect(page.locator('.cell-span.dup-foco')).toHaveCount(2);
   // clicar no fundo (rótulo de vaga — não é bloco) volta à visão normal
@@ -1651,4 +1652,113 @@ test('v1.5.9 (E) busca no Contato: nome, nº, nº OTA, apto, data (dd/mm e dd/mm
   await busca('caio', 0);
   await expect(page.locator('#ct-lista')).toContainText('neste período');
   await busca('ana', 1);
+});
+
+/* ════════════════════════ v1.5.10 — reencaixe inteligente, 5 extras e "sem garagem" em grupo ════════════════════════ */
+// Garagem LOTADA (32 vagas) no período: 28 confirmadas avulsas + a #61000 com 4 aptos; 4 confirmadas sobram.
+function mkLotada() {
+  const e = dias(1), s = dias(6), out = [];
+  for (let i = 0; i < 28; i++) out.push(bloco(String(60000 + i), e, s, String(100 + i), 'WHATSAPP', 'GARAGEM PEQUENO', 'LOTA ' + String.fromCharCode(65 + i % 26) + 'X'));
+  for (let i = 0; i < 4; i++) out.push(bloco('61000', e, s, String(301 + i), 'WHATSAPP', 'GARAGEM PEQUENO', 'GRUPO SOUZA'));
+  for (let i = 0; i < 4; i++) out.push(bloco(String(62000 + i), dias(2), dias(5), String(401 + i), 'WHATSAPP', 'GARAGEM PEQUENO', 'ESPERA LIMA'));
+  return out.join('\n');
+}
+const est = (page) => page.evaluate(() => {
+  const a = window.getUltimaAlocacao(); const n = x => String(x.nro);
+  return { over: a.overflow.map(n).sort(), extras: Object.values(a.extras).flat().map(n), sob: window.verificarSobreposicoes(a).length,
+    vaga: Object.fromEntries([...a.linhasP.map((l, i) => ['P' + (i + 1), l]), ...a.linhasG.map((l, i) => ['G' + (i + 1), l])].flatMap(([v, l]) => l.map(x => [window.chaveCarro(x), v]))) };
+});
+async function lotar(page) {
+  await page.setViewportSize({ width: 1360, height: 1500 });
+  await boot(page);
+  await page.evaluate(async (t) => { await window.importarPDF(window.parsear(t)); }, mkLotada());
+  await page.waitForSelector('.cell-span');
+}
+async function abrirGrupoSouza(page) {
+  await page.evaluate(() => window.abrirDetalheReserva(window.conjuntoCompleto().find(r => String(r.nro) === '61000')));
+}
+test('v1.5.10 sem garagem PARA TODOS: 1 confirmação, os 4 do overbooking sobem sozinhos; Ver e Desfazer', async ({ page }) => {
+  await lotar(page);
+  const a0 = await est(page); expect(a0.over).toHaveLength(4); expect(a0.over).not.toContain('61000');
+  await abrirGrupoSouza(page);
+  await page.getByRole('button', { name: 'Sem garagem para todos (4)' }).click();
+  await expect(page.locator('#grupo-lista input:checked')).toHaveCount(4);
+  await page.locator('#grupo-sem').click();
+  await expect(page.locator('#reenc-texto')).toHaveText('Reencaixe: 4 reservas mudaram de vaga · 4 saíram do overbooking');
+  const a1 = await est(page);
+  expect(a1.over).toEqual([]); expect(a1.sob).toBe(0);
+  Object.keys(a1.vaga).filter(k => /^600/.test(k)).forEach(k => expect(a1.vaga[k]).toBe(a0.vaga[k])); // quem não precisava, não mexeu
+  await page.locator('#reenc-ver').click();
+  await expect(page.locator('.cell-span.reenc-foco')).toHaveCount(4);
+  await expect(page.locator('.cell-span.reenc-foco').first()).toContainText('ESPERA');
+  // um registro por carro + o log do reencaixe
+  const log = await page.evaluate(() => window.montarEdicoesManuais(window.eval('ajustesMap'), [], {}));
+  expect(log.filter(l => /Em grupo: Sem garagem/.test(l.texto || ''))).toHaveLength(4);
+  expect(log.filter(l => l.evento === 'reencaixe')).toHaveLength(1);
+  // reabrir o app mantém o mapa reencaixado
+  await page.reload(); await page.waitForSelector('.cell-span');
+  expect((await est(page)).vaga).toEqual(a1.vaga);
+});
+test('v1.5.10 Desfazer devolve o mapa EXATAMENTE como estava antes do reencaixe (status fica)', async ({ page }) => {
+  await lotar(page);
+  const a0 = await est(page);
+  await abrirGrupoSouza(page);
+  await page.getByRole('button', { name: 'Sem garagem para todos (4)' }).click();
+  await page.locator('#grupo-sem').click();
+  await page.locator('#reenc-desfazer').click();
+  await expect(page.locator('#reenc-bar')).toBeHidden();
+  const a2 = await est(page);
+  expect(a2.over).toEqual(a0.over);
+  const semGrupo = Object.fromEntries(Object.entries(a0.vaga).filter(([k]) => !/^61000/.test(k)));
+  expect(a2.vaga).toEqual(semGrupo);
+});
+test('v1.5.10 ESCOLHER QUAIS: marca 1 apto → só ele sai, 1 sobe; e dá para confirmar de volta em grupo', async ({ page }) => {
+  await lotar(page);
+  await abrirGrupoSouza(page);
+  await page.getByRole('button', { name: 'Escolher quais' }).click();
+  await expect(page.locator('#grupo-sem')).toBeDisabled();
+  await page.locator('#grupo-lista label', { hasText: 'Ap 303' }).click();
+  await page.locator('#grupo-sem').click();
+  await expect(page.locator('#reenc-texto')).toContainText('1 reserva mudou de vaga · 1 saiu do overbooking');
+  let a = await est(page); expect(a.over).toHaveLength(3);
+  expect(Object.keys(a.vaga).filter(k => /^61000/.test(k))).toHaveLength(3);
+  await abrirGrupoSouza(page);
+  await page.getByRole('button', { name: 'Escolher quais' }).click();
+  await page.locator('#grupo-lista label', { hasText: 'Ap 303' }).click();
+  await page.locator('#grupo-conf').click();
+  await expect.poll(async () => (await est(page)).over.length).toBe(4); // grava no banco e só então redesenha
+  a = await est(page); expect(a.sob).toBe(0); expect(a.over.filter(n => n === '61000')).toHaveLength(1); // voltou, mas sem tirar ninguém da vaga
+});
+test('v1.5.10 ARRASTE não dispara reencaixe e apaga o Desfazer antigo; 4ª e 5ª vaga extra funcionam', async ({ page }) => {
+  await lotar(page);
+  // as 4 do overbooking + 1 confirmada nas extras: EXTRA1..EXTRA5
+  await page.evaluate(async () => {
+    const cs = window.conjuntoCompleto().filter(r => /^6200/.test(String(r.nro))).concat(window.conjuntoCompleto().filter(r => String(r.nro) === '60000'));
+    for (const r of cs) await window.colocarEmVagaExtra(window.chaveCarro(r));
+  });
+  let a = await est(page); expect(a.extras).toHaveLength(5); expect(a.over).toEqual([]);
+  await expect(page.locator('[data-vaga="EXTRA5"] .cell-span')).toHaveCount(1);
+  await expect(page.locator('#reenc-bar')).toBeHidden(); // colocar na extra é escolha do usuário: ninguém é puxado de volta
+  // arrastar (núcleo do drop) para a vaga que a 60000 deixou: só a arrastada muda
+  const antes = a.vaga;
+  await page.evaluate(async () => {
+    const r = window.conjuntoCompleto().find(x => String(x.nro) === '60001');
+    const a = window.getUltimaAlocacao(); const i = a.linhasP.findIndex(l => !l.length), j = a.linhasG.findIndex(l => !l.length);
+    await window.salvarAjuste(window.chaveCarro(r), i >= 0 ? 'P' + (i + 1) : 'G' + (j + 1));
+  });
+  a = await est(page); expect(a.extras).toHaveLength(5);
+  expect(Object.keys(antes).filter(k => a.vaga[k] !== antes[k])).toHaveLength(1);
+  // libera 1 vaga por status → uma das extras sobe
+  await page.evaluate(async () => { await window.onStatusChange(window.chaveCarro(window.conjuntoCompleto().find(x => String(x.nro) === '60005')), 'sem_garagem'); });
+  a = await est(page); expect(a.extras.length).toBeLessThan(5);
+  await expect(page.locator('#reenc-texto')).toContainText('vaga extra');
+});
+test('v1.5.10 [CASO DA RECEPÇÃO] aguardando longa fixada à mão cede para a confirmada ao importar o relatório', async ({ page }) => {
+  await lotar(page);
+  const pdf = mkLotada().replace(bloco('60000', dias(1), dias(6), '100', 'WHATSAPP', 'GARAGEM PEQUENO', 'LOTA AX'), bloco('60000', dias(1), dias(12), '100', 'BOOKING', 'VERIFICAR', 'LOTA AX'));
+  await page.evaluate(async () => { const r = window.conjuntoCompleto().find(x => String(x.nro) === '60000'); await window.salvarAjuste(window.chaveCarro(r), window.eval('layoutCongelado')[window.chaveCarro(r)].v); });
+  await page.evaluate(async (t) => { await window.importarPDF(window.parsear(t)); }, pdf);
+  const r = await page.evaluate(() => { const a = window.getUltimaAlocacao(); return a.overflow.map(x => [String(x.nro), x._statusEfetivo]); });
+  expect(r).toContainEqual(['60000', 'aguardando']);
+  expect(r.filter(x => x[1] !== 'aguardando')).toHaveLength(3); // eram 4 confirmadas fora; uma tomou a vaga da aguardando
 });

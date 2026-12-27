@@ -420,6 +420,18 @@ body.arrastando .cell-span{cursor:grabbing}
 .moto-id{font-weight:400;opacity:.8}
 .cell-span.moto-compartilhada{border-style:dashed}
 .moto-comp{position:absolute;top:1px;right:1px;z-index:160;font-size:8px;font-weight:800;padding:0 4px;height:12px;line-height:12px;border-radius:6px;background:var(--surface);color:var(--nome-moto);border:1px solid var(--moto)}
+/* v1.5.10 — reencaixe inteligente + status em grupo */
+.reenc-bar{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:400;display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:min(720px,calc(100vw - 24px));padding:10px 14px;border-radius:12px;background:var(--surface,#1e293b);color:var(--text,#e2e8f0);border:1.5px solid var(--azul);box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:13px}
+.reenc-bar>span{flex:1 1 220px}
+.btn-mini{padding:4px 10px;font-size:12px}
+.btn.btn-mini{color:var(--text)}
+.mapa-wrapper.reenc-vendo .cell-span:not(.reenc-foco){opacity:.2;filter:grayscale(.5)}
+.mapa-wrapper.reenc-vendo .cell-span.reenc-foco{outline:2.5px solid var(--azul);outline-offset:1px}
+.grupo-acoes{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.grupo-det{justify-content:flex-end;margin:4px 0 8px}
+.grupo-item{display:flex;align-items:center;gap:8px;padding:9px 6px;border-bottom:1px solid var(--border,rgba(148,163,184,.25));cursor:pointer}
+.grupo-item input{width:18px;height:18px}
+#grupo-modal button:disabled{opacity:.45;cursor:not-allowed}
 /* vagas extras */
 .secao-extra{border:1px dashed var(--extra);border-radius:8px;padding:6px 8px 8px;background:var(--extra-bg)}
 .cell-span.moto-c .cell-info{color:var(--nome-moto);opacity:.8}
@@ -780,6 +792,27 @@ body.arrastando .cell-span{cursor:grabbing}
   </div>
 </div>
 
+<!-- v1.5.10 — resumo do reencaixe + status em grupo -->
+<div id="reenc-bar" class="reenc-bar" style="display:none" role="status">
+  <span id="reenc-texto"></span>
+  <button class="btn btn-ghost btn-mini" id="reenc-ver" onclick="verReencaixe()">Ver no mapa</button>
+  <button class="btn btn-ghost btn-mini" id="reenc-desfazer" onclick="desfazerReencaixe()">Desfazer</button>
+  <button class="modal-x" onclick="_fecharReencaixe()" aria-label="Fechar">✕</button>
+</div>
+<div id="grupo-modal" class="modal-ov" style="display:none" onclick="if(event.target===this)fecharGrupo()">
+  <div class="modal-card">
+    <div class="modal-head"><b id="grupo-titulo">Reserva</b><button class="modal-x" onclick="fecharGrupo()" aria-label="Fechar">✕</button></div>
+    <div class="modal-body">
+      <div class="grupo-acoes" style="margin-bottom:8px"><span>Marque os veículos que vão mudar:</span><button class="btn btn-ghost btn-mini" onclick="marcarGrupo(true)">Todos</button><button class="btn btn-ghost btn-mini" onclick="marcarGrupo(false)">Nenhum</button></div>
+      <div id="grupo-lista"></div>
+      <div class="envio-acoes">
+        <button class="btn btn-ghost" id="grupo-conf" onclick="aplicarGrupo('confirmado')">Confirmar garagem</button>
+        <button class="btn btn-primary" id="grupo-sem" onclick="aplicarGrupo('sem_garagem')">Sem garagem</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="edicoes-modal" class="modal-ov" style="display:none" onclick="if(event.target===this)fecharEdicoesManuais()">
   <div class="modal-card modal-wide">
     <div class="modal-head"><b>✍️ Edições manuais</b><button class="modal-x" onclick="fecharEdicoesManuais()" aria-label="Fechar">✕</button></div>
@@ -829,7 +862,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc=window.PDFJS_WORKER_SRC||'./pdfjs/pdf.wor
    ENGINE START — lógica pura (sem DOM). Reaproveitada nos testes.
    ═══════════════════════════════════════════════════════════ */
 // ===ENGINE START===
-const APP_VERSION='v1.5.9';
+const APP_VERSION='v1.5.10';
 
 // ── DATAS (puro) ──
 function parseDtEnt(s){const[d,m,y]=s.split('/');return new Date(2000+parseInt(y),parseInt(m)-1,parseInt(d));}
@@ -1735,9 +1768,10 @@ function pmsDivergente(reserva,ajuste){
 }
 // Sentinela de placement: reserva fixada na ÁREA de overbooking (não ocupa vaga normal).
 function placementOverbooking(v){return v==='OVERBOOKING';}
-// v1.5.3 — vagas EXTRAS de emergência (até 3): sentinelas "EXTRA1"/"EXTRA2"/"EXTRA3".
-const EXTRAS_IDS=['EXTRA1','EXTRA2','EXTRA3'];
-function placementExtra(v){return typeof v==='string'&&/^EXTRA[123]$/.test(v);}
+// v1.5.3 — vagas EXTRAS de emergência: sentinelas "EXTRA1"…"EXTRAn". v1.5.10: passaram de 3 para 5
+// (EXTRA4/EXTRA5 são só novas — os registros EXTRA1–3 já gravados continuam valendo sem migração).
+const EXTRAS_IDS=['EXTRA1','EXTRA2','EXTRA3','EXTRA4','EXTRA5'];
+function placementExtra(v){return typeof v==='string'&&/^EXTRA[1-5]$/.test(v);}
 // Placement manual válido = vaga P/G, "OVERBOOKING" ou "EXTRAn".
 function placementValido(v){return vagaValida(v)||placementOverbooking(v)||placementExtra(v);}
 
@@ -1796,7 +1830,7 @@ function assinaturaCluster(grupo){
 //     - sentinela "OVERBOOKING" → fixada na área de overbooking (libera a vaga; NÃO ocupa vaga).
 //  3) Roda a alocação automática (inalterada) para as livres no espaço restante.
 // Move para overbooking é VISUAL (organização) — NÃO altera status nem PMS. Fallback total em erro.
-const EXTRAS_VAZIO=()=>({EXTRA1:[],EXTRA2:[],EXTRA3:[]});
+const EXTRAS_VAZIO=()=>({EXTRA1:[],EXTRA2:[],EXTRA3:[],EXTRA4:[],EXTRA5:[]});
 /* ═══════ v1.5.7 (7.2) — A CHAVE DO AJUSTE É O CARRO, NÃO A RESERVA ═══════
  * ⚠ BUG CORRIGIDO NESTA VERSÃO: `ajustes` era chaveado pelo nº da reserva, então os N carros de uma
  * reserva multi-carro dividiam UM registro — arrastar um mexia no "carro 1" / em todos.
@@ -2633,6 +2667,155 @@ function montarEditadasManuais(ajustes,manuais,mapaChaveNro){
   });
   return itens.sort((a,b)=>String(b.dataHora||'').localeCompare(String(a.dataHora||'')));
 }
+
+/* ═══════════ v1.5.10 — REENCAIXE INTELIGENTE (puro) ═══════════
+ * Quando uma vaga é LIBERADA (sem garagem, status, exclusão, importação…), o mapa é reorganizado para
+ * encaixar o máximo possível, SEM NUNCA violar a prioridade: hospedado > confirmado > aguardando.
+ * Pode mover QUALQUER unidade (inclusive encaixe manual e reservas mais à frente): o encaixe manual é
+ * otimização, não regra (decisão do Doug, 21/12/2026). NUNCA muda status, datas nem dados: só a vaga.
+ * Decisão, em ordem:
+ *   1) prioridade — nenhum nível de baixo segura vaga de um nível de cima que esteja fora dela;
+ *   2) quem já está numa vaga normal NÃO cai para o overbooking por causa de outro do MESMO nível;
+ *   3) mais reservas do nível encaixadas (confirmado/hospedado) e, entre aguardando, mais diárias + bônus
+ *      de canal (a mesma régua do `scorePrioridade`);
+ *   4) menos mudanças — quem não precisa se mexer fica na MESMA vaga.
+ * As vagas EXTRAS nunca recebem ninguém automaticamente: quem está numa extra SOBE se couber; quem não
+ * couber fica onde estava. Seleção ÓTIMA por fluxo de custo mínimo (intervalos em K vagas); depois a
+ * distribuição preserva a vaga atual. Determinístico. Não altera os objetos recebidos. */
+const REENC_NP=18,REENC_NG=14;
+function _reencNivel(x){
+  let n=1;
+  (x&&x._motoSlot?[x.res1,x.res2]:[x]).forEach(r=>{
+    if(!r)return;
+    if(r.ehHospedado)n=Math.max(n,3);
+    else if((r._statusEfetivo||statusDerivadoDoPDF(r))!=='aguardando')n=Math.max(n,2);
+  });
+  return n;
+}
+// Pesos em degraus (BigInt: a soma de centenas de unidades não perde precisão). Cada degrau vale mais que
+// a soma de TODAS as unidades dos degraus abaixo: aguardando fora < aguardando na vaga < confirmado fora
+// < confirmado na vaga < hospedado fora < hospedado na vaga.
+const _REENC_DEGRAU=[null,[0n,10n**7n],[10n**11n,10n**15n],[10n**19n,10n**23n]];
+function _reencPeso(x,emNormal){
+  const r=x&&x._motoSlot?x.res1:x;
+  const dias=Math.min(400,nDiarias(x));
+  return _REENC_DEGRAU[_reencNivel(x)][emNormal?1:0]+BigInt(dias*10+bonusCanal(r&&r.origem)+1);
+}
+// Subconjunto de PESO MÁXIMO de intervalos [e,s) que cabe em K vagas (fluxo de custo mínimo: linha do
+// tempo com capacidade K + um arco por intervalo com custo −peso). Devolve o Set dos índices escolhidos.
+function _reencSelecionar(itens,K){
+  const sel=new Set();
+  const validos=itens.map((x,i)=>({i,e:+x.e,s:+x.s,w:x.w})).filter(x=>x.s>x.e);
+  if(!validos.length)return sel;
+  const tempos=[...new Set(validos.flatMap(x=>[x.e,x.s]))].sort((a,b)=>a-b);
+  const idx=new Map(tempos.map((t,i)=>[t,i]));
+  const N=tempos.length,to=[],cap=[],cost=[],nxt=[],head=new Array(N).fill(-1);
+  const arco=(u,v,c,w)=>{to.push(v);cap.push(c);cost.push(w);nxt.push(head[u]);head[u]=to.length-1;
+    to.push(u);cap.push(0);cost.push(-w);nxt.push(head[v]);head[v]=to.length-1;};
+  for(let i=0;i<N-1;i++)arco(i,i+1,K,0n);
+  const arcoDe=new Map();
+  validos.forEach(x=>{arcoDe.set(to.length,x.i);arco(idx.get(x.e),idx.get(x.s),1,-x.w);});
+  for(let it=0;it<K;it++){
+    const dist=new Array(N).fill(null),pe=new Array(N).fill(-1),naFila=new Array(N).fill(false);
+    dist[0]=0n;const fila=[0];naFila[0]=true;
+    for(let h=0;h<fila.length;h++){
+      const u=fila[h];naFila[u]=false;
+      for(let e=head[u];e!==-1;e=nxt[e]){
+        if(cap[e]<=0)continue;
+        const nd=dist[u]+cost[e],v=to[e];
+        if(dist[v]===null||nd<dist[v]){dist[v]=nd;pe[v]=e;if(!naFila[v]){naFila[v]=true;fila.push(v);}}
+      }
+    }
+    if(dist[N-1]===null||dist[N-1]>=0n)break; // nada mais melhora
+    for(let v=N-1;v!==0;){const e=pe[v];cap[e]-=1;cap[e^1]+=1;v=to[e^1];}
+  }
+  arcoDe.forEach((i,e)=>{if(cap[e]===0)sel.add(i);});
+  return sel;
+}
+// aloc = resultado de aplicarAjustes. opts.hoje: quem já saiu (saida <= hoje) e está fora não é puxado.
+// Devolve {movidos:[{unidade,de,para}], layout (chave → {v,f}, semente p/ aplicarAjustes), saiuOver,
+// saiuExtra, entrouOver}. movidos vazio = nada a fazer.
+function reencaixarInteligente(aloc,opts){
+  const nada={movidos:[],layout:null,saiuOver:0,saiuExtra:0,entrouOver:0};
+  if(!aloc)return nada;
+  const hoje=opts&&opts.hoje?+opts.hoje:-Infinity;
+  const NP=REENC_NP,K=REENC_NP+REENC_NG;
+  const idLane=l=>l<NP?'P'+(l+1):'G'+(l-NP+1);
+  const un=[];
+  (aloc.linhasP||[]).forEach((l,i)=>(l||[]).forEach(x=>un.push({x,loc:'P'+(i+1),lane:i})));
+  (aloc.linhasG||[]).forEach((l,i)=>(l||[]).forEach(x=>un.push({x,loc:'G'+(i+1),lane:NP+i})));
+  (aloc.overflow||[]).forEach(x=>un.push({x,loc:'OVERBOOKING',lane:-1}));
+  const ex=aloc.extras||{};
+  EXTRAS_IDS.forEach(k=>(ex[k]||[]).forEach(x=>un.push({x,loc:k,lane:-1})));
+  const vivos=un.filter(u=>u.lane>=0||+u.x.saida>hoje);
+  if(!vivos.some(u=>u.lane<0))return nada; // ninguém esperando vaga: o mapa não se mexe
+  vivos.sort((a,b)=>(+a.x.entrada-+b.x.entrada)||(+a.x.saida-+b.x.saida)||chaveCarro(a.x).localeCompare(chaveCarro(b.x)));
+  const sel=_reencSelecionar(vivos.map(u=>({e:u.x.entrada,s:u.x.saida,w:_reencPeso(u.x,u.lane>=0)})),K);
+  const dentro=vivos.filter((u,i)=>sel.has(i));
+  const novos=dentro.filter(u=>u.lane<0);
+  if(!novos.length)return nada;
+  const grande=u=>!u.x._motoSlot&&classeTamanho(u.x)==='g';
+  const livre=(L,l,u)=>L[l].every(o=>!sobrepoe(o.x,u.x));
+  // vagas em que `u` pode ficar SEM virar "grande em vaga pequena" (a não ser que já esteja assim)
+  const boas=u=>grande(u)&&!(u.lane>=0&&u.lane<NP)?[NP,K]:[0,K];
+  // melhor vaga livre: na própria seção primeiro (pequeno em P, grande em G), depois o encaixe mais justo
+  const melhorLivre=(L,u,proibida,faixa)=>{
+    let best=-1,bs=9,bc=Infinity;
+    for(let l=faixa[0];l<faixa[1];l++){
+      if(l===proibida||!livre(L,l,u))continue;
+      const s=(l<NP)===!grande(u)?0:1,c=custoEncaixe(L[l].map(o=>o.x),u.x);
+      if(s<bs||(s===bs&&c<bc)){best=l;bs=s;bc=c;}
+    }
+    return best;
+  };
+  // abre espaço numa vaga mandando quem atrapalha para outras vagas livres (o menor nº de deslocados)
+  const abrir=(L,u,estrito)=>{
+    let melhor=null;const fx=estrito?boas(u):[0,K];
+    for(let l=fx[0];l<fx[1];l++){
+      const fora=L[l].filter(o=>sobrepoe(o.x,u.x));
+      if(melhor&&fora.length>=melhor.n)continue;
+      const P=L.map(a=>a);P[l]=L[l].filter(o=>fora.indexOf(o)<0).concat([u]);
+      let ok=true;
+      for(const o of fora){const d=melhorLivre(P,o,l,estrito?boas(o):[0,K]);if(d<0){ok=false;break;}P[d]=P[d].concat([o]);}
+      if(ok)melhor={n:fora.length,L:P};
+    }
+    return melhor&&melhor.L;
+  };
+  let L=Array.from({length:K},()=>[]);
+  dentro.forEach(u=>{if(u.lane>=0)L[u.lane].push(u);}); // quem já está e continua fica na mesma vaga
+  // maior prioridade primeiro; depois os mais longos (os curtos entram melhor nos buracos que sobram)
+  novos.sort((a,b)=>(_reencNivel(b.x)-_reencNivel(a.x))||(nDiarias(b.x)-nDiarias(a.x))||(+a.x.entrada-+b.x.entrada)||chaveCarro(a.x).localeCompare(chaveCarro(b.x)));
+  let coube=true;
+  for(const u of novos){
+    let l=melhorLivre(L,u,-1,boas(u));
+    if(l>=0){L[l]=L[l].concat([u]);continue;}
+    let P=abrir(L,u,true);
+    if(!P){l=melhorLivre(L,u,-1,[0,K]);if(l>=0){L[l]=L[l].concat([u]);continue;}P=abrir(L,u,false);}
+    if(!P){coube=false;break;}
+    L=P;
+  }
+  if(!coube){
+    // redistribuição completa em ordem de entrada: a seleção cabe em K vagas, então sempre há vaga livre
+    L=Array.from({length:K},()=>[]);
+    dentro.forEach(u=>{
+      let l=(u.lane>=0&&livre(L,u.lane,u))?u.lane:melhorLivre(L,u,-1,boas(u));
+      if(l<0)l=melhorLivre(L,u,-1,[0,K]);
+      if(l>=0)L[l].push(u);
+    });
+  }
+  const destino=new Map();L.forEach((a,l)=>a.forEach(u=>destino.set(u,idLane(l))));
+  const movidos=[],layout={};let saiuOver=0,saiuExtra=0,entrouOver=0;
+  un.forEach(u=>{
+    const para=destino.get(u)||(u.lane>=0?'OVERBOOKING':u.loc);
+    (u.x._motoSlot?[u.x.res1,u.x.res2]:[u.x]).forEach(r=>{if(r){const k=chaveCarro(r);if(layout[k]==null)layout[k]={v:para,f:impressaoCarro(r)};}});
+    if(para===u.loc)return;
+    movidos.push({unidade:u.x,de:u.loc,para});
+    if(u.loc==='OVERBOOKING')saiuOver++;
+    if(placementExtra(u.loc))saiuExtra++;
+    if(para==='OVERBOOKING')entrouOver++;
+  });
+  return{movidos,layout,saiuOver,saiuExtra,entrouOver};
+}
 // ===ENGINE END===
 /* ═══════════════════════════════════════════════════════════
    ENGINE END
@@ -2988,6 +3171,7 @@ async function importarComandas(hospedadosParsed){
   duplicatasDispensadas=new Set(); // v1.5.6 (6.3) — nova importação reavalia as duplicatas do zero
   await garantirRetratos(); // v1.5.8 (C) — fotografa o PMS ANTERIOR das edições antigas antes de trocar o documento
   soltarOverNoProximo=true; // v1.5.8 (B) — relatório novo: overbooking automático volta a disputar vaga
+  pedirReencaixe('Relatório importado'); // v1.5.10
   const recs=(hospedadosParsed||[]).map(h=>({
     id:chaveHospedado(h),apto:h.apto,nome:h.nome,
     entrada:(h.entrada instanceof Date?h.entrada:new Date(h.entrada)),
@@ -3029,6 +3213,7 @@ async function salvarReservaManual(rec){
 async function removerReservaManual(id){
   reservasManuais=reservasManuais.filter(r=>r.id!==id);
   if(dbOk){try{await dbDelete('reservasManuais',id);}catch(e){console.warn('remover reserva manual falhou',e);}}
+  pedirReencaixe('Reserva manual removida');
   rerenderMapaEContato();
 }
 // Apaga do store as manuais que passaram a existir no PDF (dedup persistente — "manter uma só").
@@ -3077,6 +3262,7 @@ async function importarPDF(novas){
   duplicatasDispensadas=new Set(); // v1.5.6 (6.3) — nova importação reavalia as duplicatas do zero
   await garantirRetratos(); // v1.5.8 (C) — fotografa o PMS ANTERIOR das edições antigas antes de mesclar o novo
   soltarOverNoProximo=true; // v1.5.8 (B) — relatório novo: overbooking automático volta a disputar vaga
+  pedirReencaixe('Relatório importado'); // v1.5.10
   if(dbOk){
     let existentes={};
     try{(await dbGetAll('reservas')).forEach(r=>existentes[r.id]=r);}catch(e){}
@@ -3223,6 +3409,7 @@ function renderMapa(){
   aplicarDestaqueBusca(); // v1.5.3 (5.2) — reforça destaque após re-render
   aplicarDestaqueClique(); // v1.5.4 (5.5) — reforça o destaque de clique após re-render
   aplicarIsolamentoDup();  // v1.5.6 (6.3) — reforça o isolamento do par duplicado após re-render
+  aplicarDestaqueReencaixe(); // v1.5.10 — destaque das reservas que o reencaixe moveu
 }
 // v1.5.3 (5.3) — seção "Vagas extras": aparece só com ≥1 ocupada; mostra as 3 vagas como alvos de drop.
 function renderSecaoExtras(container,extras,datas,hoje){
@@ -3231,7 +3418,7 @@ function renderSecaoExtras(container,extras,datas,hoje){
   const bloco=document.createElement('div');bloco.className='secao-bloco secao-extra';
   const hdr=document.createElement('div');hdr.className='secao-header';
   const t=document.createElement('span');t.className='secao-titulo';t.style.color='var(--extra)';
-  t.textContent='➕ Vagas extras (emergência) — até 3';
+  t.textContent='➕ Vagas extras (emergência) — até '+EXTRAS_IDS.length;
   hdr.appendChild(t);bloco.appendChild(hdr);
   bloco.appendChild(mkDatesRow(datas,hoje));
   EXTRAS_IDS.forEach((k,i)=>bloco.appendChild(mkRow('X'+(i+1),extras[k]||[],datas,false,false,k)));
@@ -3568,6 +3755,7 @@ function mkRow(label,linha,datas,isOver,isMoto,vagaIdOverride){
     span.dataset.nro=String(res._motoSlot?((res.res1&&res.res1.nro)||''):res.nro);
     // v1.5.7 (7.2) — identidade do CARRO no DOM (o `nro` repete entre os carros da mesma reserva).
     span.dataset.chave=chaveCarro(res);
+    if(ehPar)span.dataset.chaves=chaveCarro(res.res1)+'~'+chaveCarro(res.res2); // v1.5.10 — as 2 motos do par
     if(ehPar){
       // v1.5.8 (F) — cada moto diz de quem é (#nº / apto), "Moto X de N" e a LETRA do grupo da reserva;
       // motos de reservas DIFERENTES na mesma vaga = vaga COMPARTILHADA, sinalizada no bloco.
@@ -4262,7 +4450,7 @@ async function limparInformacoes(){
   // estado em memória (o app funciona sem IndexedDB — o clear precisa valer nos dois modos)
   todasReservas=[];todosHospedados=[];reservasManuais=[];
   ajustesMap={}; // contatosMap (telefones) e enviosPorNro (histórico) são PRESERVADOS (v1.5.9 F)
-  layoutCongelado=null;ultimaAlocacao=null;pendenciasAtuais=[];duplicatasDispensadas=new Set();dupIsolarId=null;
+  layoutCongelado=null;ultimaAlocacao=null;pendenciasAtuais=[];reencaixePedido=null;_fecharReencaixe();duplicatasDispensadas=new Set();dupIsolarId=null;
   uploadInfo=null;uploadInfoHosp=null;
   contatoAtivoNro=null;destaqueNro=null;
   try{localStorage.removeItem('garagem_upload_info');localStorage.removeItem('garagem_upload_info_hosp');localStorage.removeItem(LS_LAYOUT);}catch(e){}
@@ -4447,11 +4635,16 @@ function computarAlocacao(){
   const motoMap=mapaMotosPorReserva(rC,ajustesMap);
   rC.forEach(r=>{const m=motoMap[r.id];r._motoSeq=m?m.motoSeq:1;r._motoTotal=m?m.motoTotal:1;r._motoGrupo=m?m.grupo:'';});
   tagDuplicatas(rC); // v1.5.6 (6.3) — marca possíveis duplicatas (_dupCluster) p/ os selos
-  const aloc=aplicarAjustes(rC,ajustesMap,layoutCongelado,{soltarOver:soltarOverNoProximo});
+  const tinhaMapa=!!layoutCongelado&&Object.keys(layoutCongelado).length>0;
+  let aloc=aplicarAjustes(rC,ajustesMap,layoutCongelado,{soltarOver:soltarOverNoProximo});
   soltarOverNoProximo=false;
+  // v1.5.10 — vaga liberada/relatório novo → reencaixe inteligente (nunca por causa de um arraste).
+  if(reencaixePedido){const motivo=reencaixePedido;reencaixePedido=null;aloc=_executarReencaixe(rC,aloc,motivo,tinhaMapa);}
   ultimaAlocacao=aloc;                                   // referência p/ resolver ocupantes da vaga no drop
   layoutCongelado=congelarLayoutComImpressao(aloc);      // o arranjo atual é a semente do próximo
   salvarLayout();
+  // o "Desfazer" só vale enquanto o mapa for exatamente o que o reencaixe deixou
+  if(reencaixeUltimo&&_assinaturaMapa(layoutCongelado)!==reencaixeUltimo.depois)_fecharReencaixe();
   // v1.5.8 (H) — pendências (conflito PMS × manual, excesso por apto, duplicatas) + selos nos blocos.
   pendenciasAtuais=calcularPendencias(rC,ajustesMap,dupClusters.map(c=>({id:c.id,sig:c.sig,reservas:c.reservas})));
   rC.forEach(r=>{delete r._pendConflito;delete r._pendExcesso;});
@@ -4460,6 +4653,147 @@ function computarAlocacao(){
     if(p.tipo==='excesso')rC.forEach(r=>{if(p.chaves.indexOf(chaveCarro(r))>=0)r._pendExcesso={id:p.id,qtd:p.qtd};});
   });
   return{rC,aloc};
+}
+
+/* ═══════════ v1.5.10 — REENCAIXE INTELIGENTE: gatilho, resumo, "Ver no mapa" e Desfazer ═══════════
+ * `pedirReencaixe(motivo)` marca o PRÓXIMO cálculo do mapa; quem chama são as ações que liberam ou mudam
+ * espaço (sem garagem, status, exclusão, reserva manual, "usar o PMS", voltar ao automático, importação).
+ * ⚠ O ARRASTE NÃO chama: onde o usuário solta, fica (regra da v1.5.5, 6.2). Se nada precisar mudar, nada
+ * aparece. Só a VAGA muda — status, datas e dados nunca. */
+let reencaixePedido=null;   // motivo (texto) — consumido no próximo computarAlocacao
+let reencaixeUltimo=null;   // {movidas:Set(chave), antes:layout, pins:{chave:vagaIdManual}, depois:assinatura}
+let reencaixeVendo=false;   // "Ver no mapa" ligado
+let _filaReencaixe=Promise.resolve(); // gravações em ordem (o cálculo do mapa é síncrono)
+const CHAVE_LOG_REENCAIXE='EXC:reencaixe'; // registro só de log no store `ajustes` (sem posição/status)
+function pedirReencaixe(motivo){reencaixePedido=motivo||'Vaga liberada';}
+function _assinaturaMapa(l){return Object.keys(l||{}).sort().map(k=>k+'='+((l[k]&&l[k].v)||l[k])).join('|');}
+function _rotuloVaga(v){return placementOverbooking(v)?'overbooking':placementExtra(v)?v:labelVagaVisivel(v);}
+function _gravarAjustesSilencioso(regs){ // memória já; banco em fila — sem redesenhar
+  regs.forEach(reg=>{if(_ajusteVazio(reg))delete ajustesMap[reg.nro];else _gravarNaMemoria(reg);});
+  if(!dbOk)return;
+  _filaReencaixe=_filaReencaixe.then(async()=>{
+    for(const reg of regs){try{if(_ajusteVazio(reg))await dbDelete('ajustes',String(reg.nro));else await dbPut('ajustes',reg);}catch(e){console.warn('gravar reencaixe falhou',e);}}
+  });
+}
+function _executarReencaixe(rC,aloc,motivo,mostrar){
+  const pinsAntes={};
+  try{
+    const hoje=new Date();hoje.setHours(0,0,0,0);
+    const re=reencaixarInteligente(aloc,{hoje});
+    if(!re.movidos.length)return aloc;
+    const antes=congelarLayoutComImpressao(aloc);
+    // posição manual que deixou de valer vira posição automática (o status e o log do carro ficam)
+    const regs=[];
+    rC.forEach(r=>{
+      const k=_chaveAjusteDe(r),aj=ajustesMap[k],para=re.layout[chaveCarro(r)];
+      if(aj&&para&&placementValido(aj.vagaIdManual)&&aj.vagaIdManual!==para.v&&!(k in pinsAntes)){
+        pinsAntes[k]=aj.vagaIdManual;regs.push(_montarAjuste(k,{vagaIdManual:null}));
+      }
+    });
+    regs.forEach(reg=>{ajustesMap[reg.nro]=Object.assign({},ajustesMap[reg.nro],{vagaIdManual:null});});
+    const nova=aplicarAjustes(rC,ajustesMap,re.layout,{});
+    const depois=_assinaturaMapa(congelarLayoutComImpressao(nova));
+    if(depois!==_assinaturaMapa(re.layout)||verificarSobreposicoes(nova).length)throw new Error('mapa reencaixado não confere');
+    const nomes=re.movidos.map(m=>`${nomeUnidade(m.unidade)}: ${_rotuloVaga(m.de)} → ${_rotuloVaga(m.para)}`);
+    regs.push(_montarAjuste(CHAVE_LOG_REENCAIXE,{evento:_eventoLog('reencaixe',`${motivo} — ${nomes.slice(0,12).join('; ')}${nomes.length>12?`; e mais ${nomes.length-12}`:''}`,CHAVE_LOG_REENCAIXE)}));
+    _gravarAjustesSilencioso(regs);
+    const movidas=new Set();re.movidos.forEach(m=>chavesDaUnidade(m.unidade).forEach(k=>movidas.add(k)));
+    reencaixeUltimo={movidas,antes,pins:pinsAntes,depois};reencaixeVendo=false;
+    if(mostrar)_mostrarReencaixe(re);else _fecharReencaixe();
+    return nova;
+  }catch(e){ // app nunca quebra: volta ao mapa de antes do reencaixe
+    console.warn('reencaixe descartado',e);
+    Object.keys(pinsAntes).forEach(k=>{if(ajustesMap[k])ajustesMap[k].vagaIdManual=pinsAntes[k];});
+    return aplicarAjustes(rC,ajustesMap,congelarLayoutComImpressao(aloc),{});
+  }
+}
+function _textoReencaixe(re){
+  const n=re.movidos.length,p=(q,um,varios)=>q===1?`1 ${um}`:`${q} ${varios}`;
+  const t=[p(n,'reserva mudou de vaga','reservas mudaram de vaga')];
+  if(re.saiuOver)t.push(p(re.saiuOver,'saiu do overbooking','saíram do overbooking'));
+  if(re.saiuExtra)t.push(p(re.saiuExtra,'saiu da vaga extra','saíram da vaga extra'));
+  if(re.entrouOver)t.push(p(re.entrouOver,'foi para o overbooking (prioridade)','foram para o overbooking (prioridade)'));
+  return t.join(' · ');
+}
+function _mostrarReencaixe(re){
+  const b=document.getElementById('reenc-bar');if(!b)return;
+  document.getElementById('reenc-texto').textContent='Reencaixe: '+_textoReencaixe(re);
+  document.getElementById('reenc-ver').textContent='Ver no mapa';
+  b.style.display='flex';
+}
+function _fecharReencaixe(){
+  reencaixeUltimo=null;reencaixeVendo=false;
+  const b=document.getElementById('reenc-bar');if(b)b.style.display='none';
+  aplicarDestaqueReencaixe();
+}
+function aplicarDestaqueReencaixe(){ // reaplicado a cada redesenho do mapa
+  const w=document.getElementById('mapa-wrapper');if(!w)return;
+  const on=reencaixeVendo&&!!reencaixeUltimo;
+  w.classList.toggle('reenc-vendo',on);
+  document.querySelectorAll('#mapa-container .cell-span').forEach(s=>s.classList.toggle('reenc-foco',on&&(s.dataset.chaves||s.dataset.chave||'').split('~').some(k=>reencaixeUltimo.movidas.has(k))));
+}
+function verReencaixe(){
+  if(!reencaixeUltimo)return;
+  reencaixeVendo=!reencaixeVendo;aplicarDestaqueReencaixe();
+  document.getElementById('reenc-ver').textContent=reencaixeVendo?'Tirar destaque':'Ver no mapa';
+  if(!reencaixeVendo)return;
+  const alvo=document.querySelector('#mapa-container .cell-span.reenc-foco');
+  if(alvo)alvo.scrollIntoView({block:'center',inline:'center',behavior:'smooth'});
+  else mostrarToast('As reservas que mudaram estão fora do período mostrado',2600);
+}
+async function desfazerReencaixe(){
+  const u=reencaixeUltimo;if(!u)return;
+  _fecharReencaixe();
+  const regs=Object.keys(u.pins).map(k=>_montarAjuste(k,{vagaIdManual:u.pins[k]}));
+  regs.push(_montarAjuste(CHAVE_LOG_REENCAIXE,{evento:_eventoLog('reencaixe','Reencaixe desfeito',CHAVE_LOG_REENCAIXE)}));
+  _gravarAjustesSilencioso(regs);
+  layoutCongelado=u.antes;
+  rerenderMapaEContato();
+  await _filaReencaixe;
+  mostrarToast('Reencaixe desfeito');
+}
+
+/* ═══════════ v1.5.10 — RESERVA COM VÁRIOS CARROS: "sem garagem"/"confirmar" em grupo ═══════════ */
+let grupoCtx=null;
+function carrosDoGrupo(res){return conjuntoCompleto().filter(r=>String(r.nro)===String(res.nro));}
+function grupoDetalheHTML(res){
+  const l=carrosDoGrupo(res);if(l.length<2)return'';
+  const n=l.filter(r=>statusEfetivo(r,resolverAjuste(r,ajustesMap))!=='sem_garagem').length;
+  const k=escapeAttr(chaveCarro(res));
+  return`<div class="tt-row"><span class="tt-key">Veículos</span><span class="tt-val">${l.length} nesta reserva · ${n} com garagem</span></div>
+    <div class="grupo-acoes grupo-det">${n?`<button class="btn btn-ghost btn-mini" onclick="abrirGrupo('${k}',true)">Sem garagem para todos (${n})</button>`:''}
+    <button class="btn btn-ghost btn-mini" onclick="abrirGrupo('${k}',false)">Escolher quais</button></div>`;
+}
+function abrirGrupo(chave,todos){
+  const res=reservaPorChave(chave);if(!res)return;
+  const l=carrosDoGrupo(res).sort((a,b)=>String(a.apto).localeCompare(String(b.apto),undefined,{numeric:true})||((a.vagaIdx||1)-(b.vagaIdx||1)));
+  grupoCtx={nro:res.nro,chaves:l.map(chaveCarro)};
+  document.getElementById('grupo-titulo').textContent=res.nomeCompleto||('#'+res.nro);
+  document.getElementById('grupo-lista').innerHTML=l.map((r,i)=>{
+    const st=statusEfetivo(r,resolverAjuste(r,ajustesMap));
+    const rot=r.ehHospedado?STATUS_ROTULOS_HOSP[st]||STATUS_ROTULOS[st]:STATUS_ROTULOS[st];
+    const v=r.garagem==='azul_moto'?'Moto':classeTamanho(r)==='g'?'Grande':'Pequeno';
+    return`<label class="grupo-item"><input type="checkbox" data-i="${i}" ${todos&&st!=='sem_garagem'?'checked':''} onchange="contarGrupo()"> <b>Ap ${escapeHtml(r.apto||'-')}</b> <span>${v}</span> <span class="semgar-meta">${escapeHtml(rot||'')}</span></label>`;
+  }).join('');
+  contarGrupo();
+  document.getElementById('grupo-modal').style.display='flex';
+}
+function _grupoMarcados(){return[...document.querySelectorAll('#grupo-lista input:checked')].map(i=>grupoCtx.chaves[+i.dataset.i]);}
+function contarGrupo(){
+  const n=_grupoMarcados().length;
+  [['grupo-sem','Sem garagem'],['grupo-conf','Confirmar garagem']].forEach(([id,t])=>{const b=document.getElementById(id);b.textContent=`${t} (${n})`;b.disabled=!n;});
+}
+function marcarGrupo(v){document.querySelectorAll('#grupo-lista input').forEach(i=>{i.checked=v;});contarGrupo();}
+function fecharGrupo(){grupoCtx=null;document.getElementById('grupo-modal').style.display='none';}
+async function aplicarGrupo(status){
+  if(!grupoCtx)return;
+  const ch=_grupoMarcados().filter(k=>{const r=reservaPorChave(k);return r&&statusEfetivo(r,resolverAjuste(r,ajustesMap))!==status;});
+  fecharGrupo();fecharDetalhe();
+  if(!ch.length){mostrarToast('Nada a mudar');return;}
+  const regs=ch.map(k=>_regStatus(k,status,_eventoLog('status',`Em grupo: ${STATUS_ROTULOS[status]}`,(reservaPorChave(k)||{}).nro)));
+  pedirReencaixe(`${STATUS_ROTULOS[status]} em grupo`);
+  await salvarAjustesEmLote(regs);
+  mostrarToast(`${ch.length} ${ch.length===1?'veículo':'veículos'}: ${STATUS_ROTULOS[status]}`,2200);
 }
 let dragState=null;       // estado do arraste em curso
 let moverCtx=null;        // contexto do modal "mover de vaga"
@@ -4573,7 +4907,7 @@ function carrosDaChave(k){
 }
 function reservaPorChave(k){const l=carrosDaChave(k);return l.length?l[0]:null;}
 // Status manual (Parte A). Registra quem alterou (funcionário padrão, texto) + data/hora ISO.
-async function salvarStatusManual(nro,statusManual,evento){
+function _regStatus(nro,statusManual,evento){
   const st=(['confirmado','aguardando','sem_garagem'].includes(statusManual))?statusManual:null;
   const ultimaAlteracao=st?{funcionario:funcionarioPadraoNome(),dataHora:new Date().toISOString()}:null;
   const patch={statusManual:st,ultimaAlteracao};
@@ -4581,7 +4915,12 @@ async function salvarStatusManual(nro,statusManual,evento){
   // ele seja encaixado pelas regras normais, sem empurrar quem ocupou o lugar nesse meio-tempo.
   if(st==='sem_garagem'){patch.vagaIdManual=null;if(layoutCongelado)delete layoutCongelado[String(nro)];}
   if(evento)patch.evento=evento;
-  await _persistirAjuste(_montarAjuste(nro,patch));
+  return _montarAjuste(nro,patch);
+}
+async function salvarStatusManual(nro,statusManual,evento){
+  const reg=_regStatus(nro,statusManual,evento);
+  pedirReencaixe('Status alterado'); // v1.5.10
+  await _persistirAjuste(reg);
 }
 // Nome-texto do funcionário padrão atual (estável); "—" se não houver.
 function funcionarioPadraoNome(){
@@ -4779,6 +5118,7 @@ async function submeterAddManual(){
   const rec=montarReservaManual(dados,{funcionario:funcionarioPadraoNome(),dataHora:new Date().toISOString()});
   await salvarReservaManual(rec);
   fecharAddManual();
+  pedirReencaixe('Reserva manual adicionada'); // v1.5.10 — tenta abrir espaço antes de oferecer a extra
   rerenderMapaEContato(); // recalcula ultimaAlocacao com a nova reserva
   // se caiu em overbooking, oferece vaga extra (se houver livre).
   const aloc=ultimaAlocacao;
@@ -4791,7 +5131,7 @@ async function submeterAddManual(){
       document.getElementById('extra-confirmar').style.display='';
       addManualPendente={nro:rec.nro,extra:livre};
     }else{
-      el.innerHTML=`Não há vaga normal <b>nem vaga extra</b> disponível para <b>${escapeHtml(rec.nomeCompleto)}</b> — as 3 vagas extras já estão ocupadas. A reserva ficará em <b>overbooking</b>.`;
+      el.innerHTML=`Não há vaga normal <b>nem vaga extra</b> disponível para <b>${escapeHtml(rec.nomeCompleto)}</b> — as ${EXTRAS_IDS.length} vagas extras já estão ocupadas. A reserva ficará em <b>overbooking</b>.`;
       document.getElementById('extra-confirmar').style.display='none';
       addManualPendente=null;
     }
@@ -4818,7 +5158,7 @@ function abrirEdicoesManuais(){
         return `<div class="edicao-item"><span class="edicao-tag tag-add">✍️ Reserva adicionada</span><div class="edicao-info"><b>${escapeHtml(it.nome||('#'+it.nro))}</b>${ap}</div><div class="edicao-meta">👤 ${escapeHtml(it.funcionario)} · 🕑 ${dh}</div></div>`;
       }
       if(it.tipo==='evento'){ // v1.5.8 — deslocado por arraste, decisões de conflito/exceção, posições
-        const rotEv={posicao:'Posição',deslocado:'Deslocado',conflito:'Conflito PMS',excecao:'Exceção',status:'Status'}[it.evento]||'Evento';
+        const rotEv={posicao:'Posição',deslocado:'Deslocado',conflito:'Conflito PMS',excecao:'Exceção',status:'Status',reencaixe:'Reencaixe'}[it.evento]||'Evento';
         return `<div class="edicao-item"><span class="edicao-tag tag-status">${escapeHtml(rotEv)}</span><div class="edicao-info">${escapeHtml(it.texto)}${it.nro&&!/^EXC:/.test(it.nro)?` <span class="semgar-meta">#${escapeHtml(it.nro)}</span>`:''}</div><div class="edicao-meta">👤 ${escapeHtml(it.funcionario)} · 🕑 ${dh}</div></div>`;
       }
       const rot={confirmado:'Confirmado',aguardando:'Aguardando',sem_garagem:'Sem garagem'}[it.status]||it.status;
@@ -4881,8 +5221,9 @@ function abrirDetalheReserva(res){
     <div class="tt-row"><span class="tt-key">Check-out</span><span class="tt-val">${fmtData(res.saida)}</span></div>
     ${ehH?'':`<div class="tt-row"><span class="tt-key">Origem</span><span class="tt-val">${escapeHtml(res.origem||'Direta')}</span></div>`}
     ${hospRows}
-    ${(res.garagem==='azul_moto'&&res._motoTotal>1)?`<div class="tt-row"><span class="tt-key">Veículos</span><span class="tt-val">🏍 Moto ${res._motoSeq} de ${res._motoTotal}${res._motoGrupo?' · grupo '+escapeHtml(res._motoGrupo):''}</span></div>`:''}
+    ${(res.garagem==='azul_moto'&&res._motoTotal>1)?`<div class="tt-row"><span class="tt-key">Moto</span><span class="tt-val">🏍 Moto ${res._motoSeq} de ${res._motoTotal}${res._motoGrupo?' · grupo '+escapeHtml(res._motoGrupo):''}</span></div>`:''}
     <div class="tt-row"><span class="tt-key">Status</span><span class="tt-val">${statusEditor}</span></div>
+    ${grupoDetalheHTML(res)}
     ${divergenciaHTML(res,aj)}
     ${pendenciasDetalheHTML(res)}
     ${copiarMensagemDetalheHTML(res)}
@@ -4918,6 +5259,7 @@ async function voltarAoAutomatico(chave){
   const aj=ajustesMap[k];
   // v1.5.8 — o registro só é apagado se não sobrar nada nele (status, histórico do log, exceção).
   if(layoutCongelado){delete layoutCongelado[k];if(res)delete layoutCongelado[chaveCarro(res)];}
+  pedirReencaixe('Voltou ao automático');
   if(aj&&(['confirmado','aguardando','sem_garagem'].includes(aj.statusManual)||(aj.historico&&aj.historico.length)||aj.excecao))
     await salvarAjuste(k,null,_eventoLog('posicao','Voltou ao encaixe automático',res?res.nro:k));
   else await removerAjuste(k);
@@ -4967,6 +5309,7 @@ async function reverterSemGaragem(nro,val){
     return _montarAjuste(k,{statusManual:val,ultimaAlteracao:auditoria,vagaIdManual:null,
       evento:_eventoLog('status',`Voltou de "Sem garagem" para ${STATUS_ROTULOS[val]}`,r.nro)});
   });
+  pedirReencaixe('Voltou para a garagem');
   await salvarAjustesEmLote(regs);
   mostrarToast(`Voltou ao mapa como ${STATUS_ROTULOS[val]}`);
 }
@@ -4991,6 +5334,7 @@ async function onStatusChange(chave,val){
   if(val==='__normal__'){await voltarParaVagaNormal(chave);return;}
   const alvos=carrosDaChave(chave);
   if(!alvos.length){await salvarStatusManual(chave,val);return;}
+  const regs=[]; // v1.5.10 — vários carros: grava junto e reencaixa UMA vez
   for(const res of alvos){
     const k=chaveCarro(res);
     const aj=resolverAjuste(res,ajustesMap);
@@ -5004,8 +5348,11 @@ async function onStatusChange(chave,val){
         continue;
       }
     }
-    await salvarStatusManual(k,val);
+    regs.push(_regStatus(k,val));
   }
+  if(!regs.length)return;
+  pedirReencaixe(val==='sem_garagem'?'Sem garagem':'Status alterado');
+  if(regs.length===1)await _persistirAjuste(regs[0]);else await salvarAjustesEmLote(regs);
 }
 async function colocarEmVagaExtra(chave){
   const res=reservaPorChave(chave);
@@ -5165,6 +5512,7 @@ async function resolverConflito(id,acao){
       if(!(vagaCompativel(r,v)&&ocup.every(x=>!sobrepoe(x,r)))){patch.vagaIdManual=null;if(layoutCongelado)delete layoutCongelado[chaveCarro(r)];}
     }
   }
+  if(acao!=='manter')pedirReencaixe('Passou a valer o PMS');
   await _persistirAjuste(_montarAjuste(k,patch));
   mostrarToast(acao==='manter'?'Edição manual mantida':'Passou a valer o PMS');
 }
