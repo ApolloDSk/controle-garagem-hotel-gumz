@@ -748,7 +748,7 @@ t('D10 sem_garagem + placement: sem_garagem vence (sai do mapa)', () => {
   ok(!([].concat(...aloc.linhasP, ...aloc.linhasG)).some(x => x.nro === '1'));
 });
 
-t('APP_VERSION é v1.5.10', () => { eq(E.APP_VERSION, 'v1.5.10'); });
+t('APP_VERSION é v1.5.11', () => { eq(E.APP_VERSION, 'v1.5.11'); });
 
 /* ════════════ v1.5.3 — ferramentas ════════════ */
 // Motos: 2 = 1 vaga de carro (cross-reserva); ímpar sozinha em vaga de carro
@@ -1936,6 +1936,25 @@ t('1.5.9 G sem linhaPMS (dado antigo) → não dá p/ distinguir → alerta (not
 t('1.5.9 G mesmo nº + mesmo apto ATRIBUÍDO repetido continua alertando', () => {
   const rs = E.parsear([blocoOTA('41010', '210', 'WHATSAPP', 'GARAGEM PEQUENO'), blocoOTA('41010', '210', 'WHATSAPP', 'GARAGEM PEQUENO')].join('\n'));
   eq(E.detectarDuplicatas(rs).length, 1);
+});
+
+/* ════════════ v1.5.11 — nome do hóspede quando o PDF traz só preenchimento ════════════ */
+const lin1511 = (ap, nro) => `05/01/27 13/01 DST Garantida Aberta 2 0 0 1 8 ${ap} ${nro} A\nBOOKING 18243-abc\nObs do Apto:\nCASAL STD GARAGEM: R$ 100,00 || Reservation extra info:\nFlags: booker_is_genius: Booker has genius status\nHóspedes :\n`;
+t('1.5.11 apto só com ACOMPANHANTE usa o nome do outro apto da MESMA reserva (e não a linha da Booking)', () => {
+  const r = E.parsear(lin1511('234', '29527') + 'ACOMPANHANTE1\nACOMPANHANTE2\nBOOKING.COM 0\n' + lin1511('243', '29527') + 'PAULO TESTE\nBOOKING.COM 0\n' + lin1511('250', '29528') + 'OUTRA PESSOA\nBOOKING.COM 0\n');
+  eq(JSON.stringify(r.map(x => [x.apto, x.nomeCompleto])), JSON.stringify([['234', 'PAULO TESTE'], ['243', 'PAULO TESTE'], ['250', 'OUTRA PESSOA']]));
+});
+t('1.5.11 o nome vem mesmo de um apto SEM garagem da reserva; sem nome em lugar nenhum fica "Hóspede"', () => {
+  const sem = lin1511('243', '29527').replace('GARAGEM: R$ 100,00', 'SEM GARAGEM') + 'PAULO TESTE\nBOOKING.COM 0\n';
+  eq(E.parsear(lin1511('234', '29527') + 'ACOMPANHANTE1\nBOOKING.COM 0\n' + sem)[0].nomeCompleto, 'PAULO TESTE');
+  eq(E.parsear(lin1511('234', '29530') + 'ACOMPANHANTE1\nBOOKING.COM 0\n')[0].nomeCompleto, 'Hóspede');
+});
+t('1.5.11 TBA…, "SEGUNDO PAX…" e "Room Nights" não são nomes; PROVISORIO só quando não há outro', () => {
+  const n = l => E.extrairNomes('Hóspedes :\n' + l.join('\n')).nomeCompleto;
+  eq(n(['ANDRE TESTE', 'TBAADULTTWO TBAADULTLNAMETWO', 'TBACHILDONE TBACHILDLASTNAMEONE', 'EZ LINK - OPERADORA 0']), 'ANDRE TESTE');
+  eq(n(['HENRIQUE TESTE / DIG', 'SEGUNDO PAX DE 15 A 16/07', 'HENRIQUE TESTE / DIG 31']), 'HENRIQUE TESTE');
+  eq(n(['LUIS TESTE', 'Room Nights:   448   CHD:   86 Total geral']), 'LUIS TESTE');
+  eq(n(['ACOMPANHANTE1', 'PROVISORIO 2']), 'PROVISORIO');
 });
 
 /* ════════════ v1.5.10 — reencaixe inteligente ════════════ */

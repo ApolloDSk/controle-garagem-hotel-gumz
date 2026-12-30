@@ -2,6 +2,11 @@
 
 > A mais nova em cima. Detalhe de cada uma no `RELATORIO-v*.md`.
 
+**v1.5.11** — **nome do hóspede quando o PDF só traz "ACOMPANHANTE1"** (30/12/2026). Em reserva de vários aptos, o Desbravador
+escreve o nome só em um; nos outros o app pegava uma linha técnica da Booking ("Flags: booker_is_genius…"). Agora usa o nome de
+quem está em outro apto da MESMA reserva (mesmo que esse apto seja sem garagem). "TBA…", "SEGUNDO PAX…" e "Room Nights" deixam de
+virar nome. Conferido nos PDFs reais de 10/07 e 29/12: 8 nomes corrigidos, nenhum outro mudou. Testes: 354 + 105 + 75.
+
 **v1.5.10** — **reencaixe inteligente + confirmada sempre à frente da aguardando + 5 extras + "sem garagem" em
 grupo** (DB v6). Testes **531/531** (351 engine + 105 jsdom + 75 Playwright). Ver `RELATORIO-v1.5.10.md`.
 

@@ -2,9 +2,9 @@
 
 > Curto e sempre atual. O diário completo está em `docs/historico/HANDOFF-ate-2026-12-28.md`.
 
-**Atualizado em 28/12/2026. Versão: v1.5.10** (27/12/2026), testes 531/531. Retorno: v1.5.9.
+**Atualizado em 30/12/2026. Versão: v1.5.11** (nome do hóspede), testes 534/534. Retorno: v1.5.10.
 
-- **No PC do hotel:** falta o Douglas levar a v1.5.10 (Exportar na antiga; na nova, Importar → Substituir; importar os 2 PDFs
+- **No PC do hotel:** falta o Douglas levar a v1.5.11 (Exportar na antiga; na nova, Importar → Substituir; importar os 2 PDFs
   do dia; conferir os modelos de mensagem).
 - **Próximo passo:** incorporar ao GarageSpot (v3). Plano no `garagespot-app`, `docs/PLANO-FASE3-RESERVAS.md`. O executável
   para Windows foi descartado. Neste app, só correção pedida por ele.

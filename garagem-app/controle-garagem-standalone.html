@@ -862,7 +862,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc=window.PDFJS_WORKER_SRC||'./pdfjs/pdf.wor
    ENGINE START — lógica pura (sem DOM). Reaproveitada nos testes.
    ═══════════════════════════════════════════════════════════ */
 // ===ENGINE START===
-const APP_VERSION='v1.5.10';
+const APP_VERSION='v1.5.11';
 
 // ── DATAS (puro) ──
 function parseDtEnt(s){const[d,m,y]=s.split('/');return new Date(2000+parseInt(y),parseInt(m)-1,parseInt(d));}
@@ -883,12 +883,17 @@ const RE_IGNORAR=/^(ACOMPANHANTE\d*|WHATSAPP|TELEFONE|SITE HOTEL|BOOKING\.COM|EX
 // empresas, cabeçalhos, datas, valores e termos de tarifa/acomodação. Reduz drasticamente os
 // "Hóspede" (o nome existe no documento; só o cabeçalho "Hóspedes :" às vezes não é localizado).
 const RE_NAO_NOME=/@|R\$|GARAGEM|APTO|APARTAMENTO|\bOBS\b|DI[ÁA]RIA|PENS[ÃA]O|RESERV|ENTRADA|SA[IÍ]DA|TARIF|VALOR|TOTAL|EMPRESA|GRUPO|ACOMPANH|PER[ÍI]ODO|C[ÔO]MODO|QUARTO|SOLTEIRO|CASAL|ADULTO|CRIAN[ÇC]A|HOSP\.|CANAL|ORIGEM|LOCALIZAD|CONFIRMAD|CORTESIA/i;
+// v1.5.11 — a seção "Hóspedes :" às vezes não traz NOME nenhum, só preenchimento: "ACOMPANHANTE1", "TBA TBA",
+// "TBACHILDONE…" (operadoras), "SEGUNDO PAX DE 15 A 16/07" (anotação) e o rodapé "Room Nights: …". Nada disso é gente.
+const RE_NOME_VAZIO=/^(ACOMPANHANTE\s*\d*$|T\.?B\.?A|PROVIS[ÓO]RI[OA]$|A\s+(DEFINIR|CONFIRMAR|INFORMAR)\b|Room Nights)|\bPAX\b/i;
+// linha técnica da OTA/PMS ("Flags: booker_is_genius: …"): nunca é nome na varredura do bloco
+const RE_LINHA_TECNICA=/:|_|;|\bGENIUS\b|\bBOOKER\b/i;
 function nomeHeuristico(blocoRaw){
   const linhas=String(blocoRaw||'').split('\n').map(l=>l.trim()).filter(Boolean);
   for(let l of linhas){
     l=l.replace(/\s*\/\s*DIG\b.*/i,'').replace(/\s+\d+\s*$/,'').trim();
     if(l.length<5)continue;
-    if(RE_IGNORAR.test(l)||RE_EMPRESAS.test(l)||RE_NAO_NOME.test(l))continue;
+    if(RE_IGNORAR.test(l)||RE_EMPRESAS.test(l)||RE_NAO_NOME.test(l)||RE_NOME_VAZIO.test(l)||RE_LINHA_TECNICA.test(l))continue;
     if(/\d{2}\/\d{2}/.test(l)||/^\d/.test(l))continue;
     if(!/^[A-ZÁÀÃÂÉÊÍÓÔÕÚÜÇ]/.test(l))continue;
     const palavras=l.split(/\s+/).filter(Boolean);
@@ -905,7 +910,7 @@ function extrairNomes(blocoRaw){
   //    que apareceria em cabeçalhos de coluna e roubaria a seção): "Hóspedes:", "Hospedes :", etc.
   if(hi===-1){const mh=raw.match(/H[óÓoO]spedes\s*:/i);if(mh){hi=mh.index;hlen=mh[0].length;}}
   // 3) sem cabeçalho localizável → heurística sobre o bloco (evita cair em "Hóspede").
-  if(hi===-1){const h=nomeHeuristico(raw);return{nomeCompleto:h||'Hóspede',hospedeDetalhe:''};}
+  if(hi===-1){const h=nomeHeuristico(raw);return{nomeCompleto:h||'Hóspede',hospedeDetalhe:'',semNome:!h};}
   let secao=raw.substring(hi+hlen);
   secao=secao.split(/Desbravador Software/i)[0];
   secao=secao.split(/\n\d{2}\/\d{2}\/\d{2}\s/)[0];
@@ -918,6 +923,7 @@ function extrairNomes(blocoRaw){
     if(RE_IGNORAR.test(l)) continue;
     if(/^\d{2}\/\d{2}/.test(l)) continue;
     if(!/[A-ZÁÀÃÂÉÊÍÓÔÕÚÜÇ]{2}/.test(l)) continue;
+    if(RE_NOME_VAZIO.test(l)) continue; // v1.5.11
     nomes.push(l);
   }
   const hospede=nomes.length>=2?nomes[nomes.length-2]:nomes[0]||'';
@@ -933,9 +939,12 @@ function extrairNomes(blocoRaw){
   nomeCompleto=nomeCompleto.replace(/\s+\d+\s*$/,'').trim();
   if(!nomeCompleto||nomeCompleto.length<2) nomeCompleto='Hóspede';
   // v1.5.2 (5.1) — se ainda caiu no fallback "Hóspede", tenta a heurística sobre o bloco inteiro.
+  // v1.5.11: `semNome` = a seção não trouxe ninguém; `parsear` procura o nome em outro apto da MESMA reserva.
+  const semNome=nomeCompleto==='Hóspede'||RE_EMPRESAS.test(nomeCompleto);
   if(nomeCompleto==='Hóspede'){const h=nomeHeuristico(blocoRaw);if(h)nomeCompleto=h;}
+  if(nomeCompleto==='Hóspede'){const pv=secao.match(/^\s*(PROVIS[ÓO]RI[OA])\b/im);if(pv)nomeCompleto=pv[1];} // o que o hotel digitou vale mais que "Hóspede"
   const hospedeDetalhe=(titular&&titular!==nomeCompleto&&!RE_EMPRESAS.test(titular)&&titular.length>3)?titular:'';
-  return{nomeCompleto,hospedeDetalhe};
+  return{nomeCompleto,hospedeDetalhe,semNome};
 }
 
 // ── EXTRAÇÃO DO LOCALIZADOR OTA (nº da reserva na Booking/Expedia) ──
@@ -1118,6 +1127,7 @@ function expandirCarrosDaReserva(blocos){
 // ── PARSER (preservado da v21 + nroOTA + id) ──
 function parsear(textoOriginal){
   const reservas=[];
+  const nomePorNro={}; // v1.5.11 — 1º nome de verdade de cada reserva (vale também o apto SEM garagem)
   const pendentes=[]; // v1.5.7 (7.1) — 1 item por BLOCO; a expansão em carros é POR RESERVA, depois
   const txt=textoOriginal;
   const blocos=txt.split(/(?=\n?\d{2}\/\d{2}\/\d{2}\s+\d{2}\/\d{2}\s)/);
@@ -1167,7 +1177,8 @@ function parsear(textoOriginal){
       obs=bloco.substring(oi+12,fim).replace(/\s+/g,' ').trim();
     }
 
-    const {nomeCompleto,hospedeDetalhe}=extrairNomes(bloco);
+    const {nomeCompleto,hospedeDetalhe,semNome}=extrairNomes(bloco);
+    if(!semNome&&nomePorNro[nro]===undefined)nomePorNro[nro]=nomeCompleto;
 
     const obsUp=(obs+' '+blocoFlat).toUpperCase();
     const garagem=classificar(obsUp,entrada,ehGrupo);
@@ -1184,11 +1195,15 @@ function parsear(textoOriginal){
     // o total de ser multiplicado pelo número de apartamentos.
     const decl=carrosDeclaradosNoBloco(obsUp);
     pendentes.push({
+      semNome,
       base:{nro,nroOTA,localizador,canalOTA,linhaPMS,nomeCompleto,hospedeDetalhe,entrada,saida,apto,garagem,origem,
             obs:obsResumo,ehGrupo,semGaragemPDF:semGar.sem,obsAmbigua:semGar.ambiguo,telefoneDoc},
       porApto:decl.porApto,totalReserva:decl.totalReserva,obsUp
     });
   });
+
+  // v1.5.11 — apto só com "ACOMPANHANTE1": usa o nome de quem está em outro apto da mesma reserva.
+  pendentes.forEach(p=>{if(p.semNome&&nomePorNro[p.base.nro])p.base.nomeCompleto=nomePorNro[p.base.nro];});
 
   // ── v1.5.7 (7.1) — EXPANSÃO EM CARROS, UMA VEZ POR RESERVA (ordem de aparição preservada) ──
   const ordemNros=[];const blocosPorNro={};

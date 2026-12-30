@@ -98,7 +98,7 @@ async function aguardarBoot(w) {
 
   await T('rodapé mostra v1.5.7', async () => {
     const { w } = await novoApp();
-    eq(w.document.getElementById('footer-version').textContent, 'v1.5.10');
+    eq(w.document.getElementById('footer-version').textContent, 'v1.5.11');
   });
 
   /* ── 2. abas com novos rótulos/ícones (5.1) ── */
