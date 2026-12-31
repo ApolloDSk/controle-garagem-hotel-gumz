@@ -838,7 +838,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc=window.PDFJS_WORKER_SRC||'./pdfjs/pdf.wor
    ENGINE START — lógica pura (sem DOM). Reaproveitada nos testes.
    ═══════════════════════════════════════════════════════════ */
 // ===ENGINE START===
-const APP_VERSION='v1.5.11';
+const APP_VERSION='v1.5.12';
 
 // ── DATAS (puro) ──
 function parseDtEnt(s){const[d,m,y]=s.split('/');return new Date(2000+parseInt(y),parseInt(m)-1,parseInt(d));}
@@ -1173,7 +1173,7 @@ function parsear(textoOriginal){
     pendentes.push({
       semNome,
       base:{nro,nroOTA,localizador,canalOTA,linhaPMS,nomeCompleto,hospedeDetalhe,entrada,saida,apto,garagem,origem,
-            obs:obsResumo,ehGrupo,semGaragemPDF:semGar.sem,obsAmbigua:semGar.ambiguo,telefoneDoc},
+            obs:obsResumo,ehGrupo,semGaragemPDF:semGar.sem,obsAmbigua:semGar.ambiguo,telefoneDoc,grandeEscrito:textoCarroGrande(obs)},
       porApto:decl.porApto,totalReserva:decl.totalReserva,obsUp
     });
   });
@@ -1302,14 +1302,51 @@ function empilhar(reservas){
 // alocarVagas: coração do mapa. Confirmados protegidos; amarelos preenchem buracos; excedente vai p/ overbooking.
 // v1.3.0: parâmetro OPCIONAL `seed` ({linhasP,linhasG}) permite começar com linhas já ocupadas
 // (pelas reservas fixadas manualmente). Sem `seed` o comportamento é EXATAMENTE o da v1.0.0.
+/* v1.5.12 — CONJUNTO ÚNICO (só dentro do GarageSpot; aqui no app separado fica DESLIGADO e nada muda).
+ * 18 pequenas + 14 grandes + 5 extras viram 37 vagas iguais: o tamanho do carro deixa de decidir a vaga e passa a ser só
+ * informação (`carroGrande`), lida do que está ESCRITO — nunca do valor cobrado. */
+let CONJUNTO_UNICO=false,VAGAS_P=18,VAGAS_G=14;
+function ativarConjuntoUnico(total){
+  CONJUNTO_UNICO=true;VAGAS_P=total||37;VAGAS_G=0;
+  EXTRAS_IDS.length=0;
+  ORDEM_VAGAS_PADRAO.splice(0,ORDEM_VAGAS_PADRAO.length,...Array.from({length:VAGAS_P},(_,i)=>'P'+(i+1)));
+}
+// posição salva antes (P/G/EXTRA) → a mesma posição no conjunto único
+function vagaNoConjunto(v){
+  const m=CONJUNTO_UNICO&&typeof v==='string'&&v.match(/^(G|EXTRA)(\d{1,2})$/);
+  if(!m)return v;
+  const n=(m[1]==='G'?18:32)+parseInt(m[2],10);
+  return n<=VAGAS_P?'P'+n:v;
+}
+const RE_CARRO_GRANDE=/\b(GRANDE|CAMIONETES?|CAMIONETAS?|CAMINHONETES?|PICK-?\s?UPS?|S-?10|HILUX|SW-?4|RANGER|AMAROK|L-?200|TRITON|FRONTIER|TORO|TITANO|RAMPAGE|DODGE RAM|SILVERADO|TRAILBLAZER|PAJERO|COMMANDER|SPRINTER|DUCATO|JUMPER|DEFENDER|DISCOVERY|LAND CRUISER|F-?250|F-?150)\b/;
+function textoCarroGrande(t){
+  const up=String(t||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  if(/\b(CARRO|GARAGEM|VEICULO)\s*:?\s*PEQUENO\b/.test(up))return false;
+  return RE_CARRO_GRANDE.test(up.replace(/\b(CAMA|QUARTO|CASAL|APTO|APARTAMENTO|GRUPO|FAMILIA)\s+GRANDE\b/g,' '));
+}
+function carroGrande(r){
+  if(!r||r.garagem==='azul_moto'||r.tipoVeiculo==='moto')return false;
+  return r.grandeEscrito===true||r.tipoVeiculo==='G'||(!!r.ehManual&&r.tipo==='G');
+}
+// dias (a partir de `de`) em que os carros grandes passam do limite: [{dia,qtd}]
+function diasGrandesAcima(reservas,limite,de,dias){
+  const g=(reservas||[]).filter(carroGrande),out=[];
+  for(let i=0;i<dias;i++){
+    const d=new Date(de);d.setHours(0,0,0,0);d.setDate(d.getDate()+i);
+    const n=g.filter(r=>r.entrada<=d&&r.saida>d).length;
+    if(n>limite)out.push({dia:d,qtd:n});
+  }
+  return out;
+}
 function alocarVagas(rP,seed){
-  const NP=18,NG=14;
+  const NP=VAGAS_P,NG=VAGAS_G;
   rP.forEach(r=>{delete r._aloc;delete r._grandeEmPequena;delete r._over;});
 
   const motos=rP.filter(r=>r.garagem==='azul_moto');
   const {vagasCarro,vagaMoto}=processarMotos(motos);
-  const confSmall=rP.filter(r=>r.garagem==='azul_pequeno'||r.garagem==='laranja_pequeno');
-  const confLarge=rP.filter(r=>r.garagem==='azul_grande'||r.garagem==='laranja_grande');
+  const ehG=r=>r.garagem==='azul_grande'||r.garagem==='laranja_grande';
+  const confSmall=rP.filter(r=>r.garagem==='azul_pequeno'||r.garagem==='laranja_pequeno'||(CONJUNTO_UNICO&&ehG(r)));
+  const confLarge=CONJUNTO_UNICO?[]:rP.filter(ehG);
   const amarelos=rP.filter(r=>r.garagem==='amarelo');
 
   const linhasP=(seed&&seed.linhasP)?seed.linhasP:Array.from({length:NP},()=>[]);
@@ -1726,7 +1763,7 @@ function vagaValida(v){
   if(typeof v!=='string')return false;
   const m=v.match(/^([PG])(\d{1,2})$/);if(!m)return false;
   const n=parseInt(m[2]);
-  return m[1]==='P'?(n>=1&&n<=18):(n>=1&&n<=14);
+  return m[1]==='P'?(n>=1&&n<=VAGAS_P):(n>=1&&n<=VAGAS_G);
 }
 
 /* ─────────────── v1.5.0 — STATUS MANUAL (Parte A) + PLACEMENT NO OVERBOOKING (Parte D) ───────────────
@@ -1908,8 +1945,8 @@ function aplicarAjustes(reservas,ajustes,layoutSeed,opts){
     });
     manuais.sort((a,b)=>(a.t-b.t)||chaveCarro(a.r).localeCompare(chaveCarro(b.r)));
     semeados.sort((a,b)=>chaveCarro(a.r).localeCompare(chaveCarro(b.r)));
-    const seedP=Array.from({length:18},()=>[]);
-    const seedG=Array.from({length:14},()=>[]);
+    const seedP=Array.from({length:VAGAS_P},()=>[]);
+    const seedG=Array.from({length:VAGAS_G},()=>[]);
     const overManual=[];const extras=EXTRAS_VAZIO();const motosOver=[];
     const linhaDe=v=>placementExtra(v)?extras[v]:((v[0]==='P'?seedP:seedG)[parseInt(v.slice(1),10)-1]||null);
     // coloca um item fixado SEM sobrepor ninguém; devolve false se não couber (vai p/ o automático).
@@ -2034,7 +2071,7 @@ function _promoverConfirmados(res){
 function classeTamanho(r){
   if(!r)return'p';
   if(r.garagem==='azul_moto'||r.tipoVeiculo==='moto')return'm';
-  return String(r.garagemOrig||r.garagem||'').includes('grande')?'g':'p';
+  return !CONJUNTO_UNICO&&String(r.garagemOrig||r.garagem||'').includes('grande')?'g':'p';
 }
 // "Impressão digital" do que o PMS diz do carro e que afeta a POSIÇÃO: datas + tamanho. Mudou → a
 // reserva é tratada como ALTERADA na reimportação (perde a semente e é re-encaixada).
@@ -2137,7 +2174,8 @@ const CAMPOS_RETRATO=['garagem','entrada','saida','tipo','carros'];
 const ROTULOS_RETRATO={garagem:'Indicação de garagem',entrada:'Check-in',saida:'Check-out',tipo:'Tipo de veículo',carros:'Qtd. de carros'};
 function diffRetrato(antes,agora){
   if(!antes||!agora)return[];
-  return CAMPOS_RETRATO.filter(k=>antes[k]!==undefined&&antes[k]!==null&&String(antes[k])!==String(agora[k]));
+  const soTamanho=k=>CONJUNTO_UNICO&&k==='tipo'&&antes[k]!=='moto'&&agora[k]!=='moto'; // no conjunto único o tamanho não é divergência
+  return CAMPOS_RETRATO.filter(k=>!soTamanho(k)&&antes[k]!==undefined&&antes[k]!==null&&String(antes[k])!==String(agora[k]));
 }
 function ajusteTemEdicao(aj){return!!aj&&(STATUS_MANUAIS.includes(aj.statusManual)||placementValido(aj.vagaIdManual));}
 // Conflito = há edição manual com retrato E o PMS atual difere do retrato. Igual → a edição vale em paz.
@@ -2673,7 +2711,6 @@ function montarEditadasManuais(ajustes,manuais,mapaChaveNro){
  * As vagas EXTRAS nunca recebem ninguém automaticamente: quem está numa extra SOBE se couber; quem não
  * couber fica onde estava. Seleção ÓTIMA por fluxo de custo mínimo (intervalos em K vagas); depois a
  * distribuição preserva a vaga atual. Determinístico. Não altera os objetos recebidos. */
-const REENC_NP=18,REENC_NG=14;
 function _reencNivel(x){
   let n=1;
   (x&&x._motoSlot?[x.res1,x.res2]:[x]).forEach(r=>{
@@ -2730,7 +2767,7 @@ function reencaixarInteligente(aloc,opts){
   const nada={movidos:[],layout:null,saiuOver:0,saiuExtra:0,entrouOver:0};
   if(!aloc)return nada;
   const hoje=opts&&opts.hoje?+opts.hoje:-Infinity;
-  const NP=REENC_NP,K=REENC_NP+REENC_NG;
+  const NP=VAGAS_P,K=VAGAS_P+VAGAS_G;
   const idLane=l=>l<NP?'P'+(l+1):'G'+(l-NP+1);
   const un=[];
   (aloc.linhasP||[]).forEach((l,i)=>(l||[]).forEach(x=>un.push({x,loc:'P'+(i+1),lane:i})));
@@ -3382,8 +3419,8 @@ function renderMapa(){
   mapaVagaLabel={}; // v1.5.6 (6.2) — refeito a cada render (id de alocação → rótulo visível)
   ordemVisualVagas=[]; // v1.5.8 (A) — ordem de cima p/ baixo como está na tela (p/ "vaga de baixo")
   calcContadores(aloc,dataInicio<=hoje&&hoje<=dataFim?hoje:dataInicio,rP);
-  renderSecaoLinhas(container,aloc.linhasP,datas,'P','▸ Carros Pequenos — 18 vagas',hoje,false);
-  renderSecaoLinhas(container,aloc.linhasG,datas,'G','▸ Camionetes / Grandes — 14 vagas',hoje,false);
+  renderSecaoLinhas(container,aloc.linhasP,datas,'P',CONJUNTO_UNICO?`▸ Garagem — ${VAGAS_P} vagas`:'▸ Carros Pequenos — 18 vagas',hoje,false);
+  if(!CONJUNTO_UNICO)renderSecaoLinhas(container,aloc.linhasG,datas,'G','▸ Camionetes / Grandes — 14 vagas',hoje,false);
   // v1.5.3 — motos agora ocupam vagas de CARRO (P); não há mais seção Moto separada.
   if(aloc.vagaMoto&&aloc.vagaMoto.length)renderSecaoMoto(container,aloc.vagaMoto,datas,hoje);
   // v1.5.8 (B) — overbooking/extras: só o que aparece na janela (a alocação é do conjunto completo).
@@ -3661,7 +3698,7 @@ function renderSecaoLinhas(container,linhas,datas,pre,titulo,hoje,isOver){
   const rows=[];
   for(let i=0;i<linhas.length;i++)rows.push({vagaId:`${pre}${i+1}`,linha:linhas[i]||[]});
   aplicarOrdemLinhas(rows,ordemVagas).forEach((r,visualIdx)=>{
-    const labelVisivel=`${pre}${visualIdx+1}`;
+    const labelVisivel=`${CONJUNTO_UNICO?'':pre}${visualIdx+1}`;
     mapaVagaLabel[r.vagaId]=labelVisivel; // id de alocação → rótulo visível (tooltip ✋ / modal "mover")
     ordemVisualVagas.push(r.vagaId);      // v1.5.8 (A) — p/ "vaga imediatamente abaixo" / "mais próxima"
     bloco.appendChild(mkRow(labelVisivel,r.linha,datas,isOver,false,r.vagaId));
@@ -3852,11 +3889,11 @@ const oriEmoji={whatsapp:'💬',booking:'🔵',expedia:'🟡',telefone:'📞','s
 function ttHtml(res,isOver,isMoto){
   const ok=(res.origem||'direta').toLowerCase();
   const em=oriEmoji[ok]||'📋';
-  const tipoHosp=res.tipoVeiculo==='G'?'Camionete/Grande':res.tipoVeiculo==='moto'?'Moto':res.tipoVeiculo==='P'?'Carro pequeno':'Carro (padrão)';
+  const tipoHosp=CONJUNTO_UNICO&&res.tipoVeiculo!=='moto'?(carroGrande(res)?'Carro grande':'Carro'):res.tipoVeiculo==='G'?'Camionete/Grande':res.tipoVeiculo==='moto'?'Moto':res.tipoVeiculo==='P'?'Carro pequeno':'Carro (padrão)';
   // v1.5.4 (5.2) — status segue o STATUS REAL do bloco (sem categoria "grupo/laranja").
   const stEfTT=res._statusEfetivo||statusDerivadoDoPDF(res);
-  const grande=(res.garagem==='azul_grande'||res.garagem==='laranja_grande'||res.garagemOrig==='azul_grande');
-  const status=res.ehHospedado&&!isOver?`🏠 Hospedado — ${tipoHosp}`:isMoto?'🟣 Moto confirmada':isOver?'🔴 Overbooking — sem vaga garantida':stEfTT==='aguardando'?'🟡 Aguardando':grande?'🔵 Confirmado — Grande':'🔵 Confirmado — Pequeno';
+  const grande=CONJUNTO_UNICO?carroGrande(res):(res.garagem==='azul_grande'||res.garagem==='laranja_grande'||res.garagemOrig==='azul_grande');
+  const status=res.ehHospedado&&!isOver?`🏠 Hospedado — ${tipoHosp}`:isMoto?'🟣 Moto confirmada':isOver?'🔴 Overbooking — sem vaga garantida':stEfTT==='aguardando'?'🟡 Aguardando':CONJUNTO_UNICO?'🔵 Confirmado'+(grande?' — Carro grande':''):grande?'🔵 Confirmado — Grande':'🔵 Confirmado — Pequeno';
   const canalHospRow=res.ehHospedado&&res.canal?`<div class="tt-row"><span class="tt-key">Canal</span><span class="tt-val">${escapeHtml(res.canal)}</span></div>`:'';
   const hospedeRow=res.hospedeDetalhe?`<div class="tt-row"><span class="tt-key">Hóspede</span><span class="tt-val">${res.hospedeDetalhe}</span></div>`:'';
   const otaRow=(res.ehHospedado||res.ehManual)?'':`<div class="tt-row"><span class="tt-key">Nº OTA</span><span class="tt-val">${res.nroOTA?escapeHtml(res.nroOTA):'<span class="ota-ni">não informado</span>'}</span></div>`; // v1.5.9 (A) — nunca o localizador
@@ -3932,9 +3969,9 @@ function calcContadores(aloc,dtRef,conjunto){
   const amar=rP.filter(r=>r.garagem==='amarelo').length;
   const moto=rP.filter(r=>r.garagem==='azul_moto').length;
   const ocupadas=occ(aloc.linhasP)+occ(aloc.linhasG);
-  const livre=Math.max(0,32-ocupadas);
+  const livre=Math.max(0,VAGAS_P+VAGAS_G-ocupadas);
   const over=occ(aloc.overflowLinhas);
-  document.getElementById('cnt-pequeno').textContent=peq;
+  document.getElementById('cnt-pequeno').textContent=CONJUNTO_UNICO?ocupadas:peq;
   document.getElementById('cnt-grande').textContent=gra;
   document.getElementById('cnt-amarelo').textContent=amar;
   document.getElementById('cnt-moto').textContent=moto;
@@ -4763,7 +4800,7 @@ function abrirGrupo(chave,todos){
   document.getElementById('grupo-lista').innerHTML=l.map((r,i)=>{
     const st=statusEfetivo(r,resolverAjuste(r,ajustesMap));
     const rot=r.ehHospedado?STATUS_ROTULOS_HOSP[st]||STATUS_ROTULOS[st]:STATUS_ROTULOS[st];
-    const v=r.garagem==='azul_moto'?'Moto':classeTamanho(r)==='g'?'Grande':'Pequeno';
+    const v=r.garagem==='azul_moto'?'Moto':CONJUNTO_UNICO?(carroGrande(r)?'Carro grande':'Carro'):classeTamanho(r)==='g'?'Grande':'Pequeno';
     return`<label class="grupo-item"><input type="checkbox" data-i="${i}" ${todos&&st!=='sem_garagem'?'checked':''} onchange="contarGrupo()"> <b>Ap ${escapeHtml(r.apto||'-')}</b> <span>${v}</span> <span class="semgar-meta">${escapeHtml(rot||'')}</span></label>`;
   }).join('');
   contarGrupo();
@@ -5189,7 +5226,7 @@ function abrirDetalheReserva(res){
   const idRow=ehH
     ?`<div class="tt-row"><span class="tt-key">Origem</span><span class="tt-val">🏠 Comanda (check-in feito)</span></div>`
     :`<div class="tt-row"><span class="tt-key">Reserva</span>${nroCopy}</div>${ota}`;
-  const tipoHosp=res.tipoVeiculo==='G'?'Camionete/Grande':res.tipoVeiculo==='moto'?'Moto':res.tipoVeiculo==='P'?'Carro pequeno':'Carro (padrão)';
+  const tipoHosp=CONJUNTO_UNICO&&res.tipoVeiculo!=='moto'?(carroGrande(res)?'Carro grande':'Carro'):res.tipoVeiculo==='G'?'Camionete/Grande':res.tipoVeiculo==='moto'?'Moto':res.tipoVeiculo==='P'?'Carro pequeno':'Carro (padrão)';
   const hospRows=ehH?`
     <div class="tt-row"><span class="tt-key">Veículo</span><span class="tt-val">${escapeHtml(tipoHosp)}</span></div>
     ${res.canal?`<div class="tt-row"><span class="tt-key">Canal</span><span class="tt-val">${escapeHtml(res.canal)}</span></div>`:''}`:'';
@@ -5267,7 +5304,7 @@ const STATUS_ROTULOS={confirmado:'Confirmado',aguardando:'Aguardando',sem_garage
 // `ctx.fn` (opcional): handler do onchange (a área "Editadas" usa `reverterSemGaragem`).
 function _opcoesPosicaoHTML(ctx){
   let h='';
-  if(ctx.overbooking||ctx.extraConfirmada){
+  if((ctx.overbooking||ctx.extraConfirmada)&&EXTRAS_IDS.length){
     h+=ctx.extraLivre
       ?`<option value="${STATUS_EXTRA_SENTINEL}">➕ Vaga extra (${escapeAttr(ctx.extraLivre)})</option>`
       :`<option value="__extra_full__" disabled>➕ Vaga extra (sem vaga extra livre no período)</option>`;

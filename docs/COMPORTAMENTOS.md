@@ -542,3 +542,8 @@
   confere é descartado.
 - **10.6 GRUPO:** `grupoDetalheHTML`/`aplicarGrupo` gravam em lote e reencaixam UMA vez. `onStatusChange` com vários
   carros também.
+
+## Conjunto único de vagas (v1.5.12, só dentro do GarageSpot)
+- `ativarConjuntoUnico(37)` troca 18 P + 14 G + 5 extras por 37 vagas iguais. **Desligado por padrão**: aqui nada muda.
+- Tamanho do carro só pelo que está ESCRITO (`textoCarroGrande`: GRANDE ou modelo), nunca pelo valor da garagem.
+- `vagaNoConjunto(v)` converte posições antigas (G n → P 18+n; EXTRA n → P 32+n): nenhuma posição manual se perde.

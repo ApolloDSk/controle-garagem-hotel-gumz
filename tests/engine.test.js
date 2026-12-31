@@ -18,6 +18,7 @@ if (s < 0 || e < 0) { console.error('Marcadores do ENGINE não encontrados.'); p
 const code = html.slice(s, e);
 
 const EXPORTS = [
+  'ativarConjuntoUnico','vagaNoConjunto','textoCarroGrande','carroGrande','diasGrandesAcima','EXTRAS_IDS','ORDEM_VAGAS_PADRAO',
   'APP_VERSION','parseDtEnt','parseDtSai','isAlta','fmtData','extrairNomes','extrairNroOTA',
   'classificar','parsear','processarMotos','nDiarias','ehConfirmado','bonusCanal','scorePrioridade',
   'sobrepoe','linhaLivre','custoEncaixe','melhorLinha','empilhar','alocarVagas',
@@ -748,7 +749,7 @@ t('D10 sem_garagem + placement: sem_garagem vence (sai do mapa)', () => {
   ok(!([].concat(...aloc.linhasP, ...aloc.linhasG)).some(x => x.nro === '1'));
 });
 
-t('APP_VERSION é v1.5.11', () => { eq(E.APP_VERSION, 'v1.5.11'); });
+t('APP_VERSION é v1.5.12', () => { eq(E.APP_VERSION, 'v1.5.12'); });
 
 /* ════════════ v1.5.3 — ferramentas ════════════ */
 // Motos: 2 = 1 vaga de carro (cross-reserva); ímpar sozinha em vaga de carro
@@ -2034,6 +2035,44 @@ t('1.5.10 desempenho e invariantes: 300 reservas em mapa lotado, < 1 s, sem sobr
     al.overflow.forEach(f => [...al.linhasP, ...al.linhasG].forEach(l => { const c = l.filter(x => E.sobrepoe(x, f)); ok(!c.every(x => nivel(x) < nivel(f)), 'prioridade furada: ' + f.nro); }));
   }
   ok(pior < 1000, 'pior tempo ' + pior + ' ms');
+});
+
+/* ════════════ v1.5.12 — CONJUNTO ÚNICO de 37 vagas (ligado só dentro do GarageSpot) ════════════ */
+const U = new Function(code + '\nreturn {' + EXPORTS.join(',') + '};')(); U.ativarConjuntoUnico(37);
+t('1.5.12 desligado: 18 + 14 + 5 extras como sempre', () => { eq(E.ORDEM_VAGAS_PADRAO.length, 32); eq(E.EXTRAS_IDS.length, 5); ok(E.vagaValida('G14') && !E.vagaValida('P19')); eq(E.vagaNoConjunto('G3'), 'G3'); });
+t('1.5.12 ligado: 37 vagas iguais, sem G e sem extra; posição antiga vira a equivalente', () => {
+  eq(U.ORDEM_VAGAS_PADRAO.length, 37); eq(U.EXTRAS_IDS.length, 0); ok(U.vagaValida('P37') && !U.vagaValida('P38') && !U.vagaValida('G1'));
+  eq(['P5', 'G1', 'G14', 'EXTRA1', 'EXTRA5', 'OVERBOOKING'].map(U.vagaNoConjunto).join(), 'P5,P19,P32,P33,P37,OVERBOOKING');
+});
+t('1.5.12 grande e pequeno disputam as mesmas 37; a 38ª é overbooking; aguardando cede para confirmado grande', () => {
+  const rs = Array.from({ length: 37 }, (_, i) => rz('r' + i, 0, 3, i % 2 ? 'azul_grande' : 'azul_pequeno'));
+  eq(U.aplicarAjustes(rs, {}, null, {}).overflow.length, 0);
+  eq(U.aplicarAjustes(rs.concat(rz('x', 0, 3, 'azul_pequeno')), {}, null, {}).overflow.length, 1);
+  const am = Array.from({ length: 37 }, (_, i) => rz('a' + i, 0, 3, 'amarelo')), al = U.aplicarAjustes(am.concat(rz('g', 0, 3, 'azul_grande')), {}, null, {});
+  eq(al.overflow.length, 1); eq(al.overflow[0].garagem, 'amarelo'); ok(!al.linhasP.some(l => l.some(x => x._grandeEmPequena)));
+});
+t('1.5.12 carro grande vem do que está escrito, nunca do valor', () => {
+  ['GARAGEM: R$ 100,00 S10', 'garagem grande', 'GARAGEM R$ 60 HILUX', 'CAMIONETE', 'Garagem: Ranger preta'].forEach(x => ok(U.textoCarroGrande(x), x));
+  ['GARAGEM: R$ 100,00', 'GARAGEM: R$ 60,00', 'CAMA GRANDE GARAGEM R$ 100', 'GARAGEM PEQUENO', 'QUARTO GRANDE', 'Onix', ''].forEach(x => ok(!U.textoCarroGrande(x), x));
+  ok(U.carroGrande({ tipoVeiculo: 'G' })); ok(!U.carroGrande({ garagem: 'azul_grande' })); ok(!U.carroGrande({ garagem: 'azul_moto', grandeEscrito: true }));
+});
+t('1.5.12 dias acima de 14 grandes', () => {
+  const g = Array.from({ length: 15 }, (_, i) => Object.assign(rz('g' + i, 2, i ? 5 : 4), { grandeEscrito: true }));
+  eq(JSON.stringify(U.diasGrandesAcima(g, 14, dz(0), 10).map(x => [+x.dia === +dz(2) || +x.dia === +dz(3), x.qtd])), '[[true,15],[true,15]]');
+});
+t('1.5.12 trocar de grande para pequeno não é divergência no conjunto único; virar moto é', () => {
+  eq(U.diffRetrato({ tipo: 'grande' }, { tipo: 'pequeno' }).length, 0); eq(U.diffRetrato({ tipo: 'grande' }, { tipo: 'moto' }).length, 1); eq(E.diffRetrato({ tipo: 'grande' }, { tipo: 'pequeno' }).length, 1);
+});
+t('1.5.12 reencaixe no conjunto único: 200 sorteios sem sobrepor e sem furar prioridade', () => {
+  let sd = 11; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const nivel = x => x.ehHospedado ? 3 : (x._motoSlot || x._statusEfetivo !== 'aguardando') ? 2 : 1;
+  for (let k = 0; k < 200; k++) {
+    const rs = []; const n = 60 + Math.floor(rnd() * 120);
+    for (let i = 0; i < n; i++) { const e = Math.floor(rnd() * 15); rs.push(rz('r' + i, e, e + 1 + Math.floor(rnd() * 6), ['amarelo', 'azul_pequeno', 'azul_grande', 'azul_moto'][Math.floor(rnd() * 4)])); }
+    const a0 = U.aplicarAjustes(rs, {}, null, {}), re = U.reencaixarInteligente(a0), al = re.layout ? U.aplicarAjustes(rs, {}, re.layout, {}) : a0;
+    eq(U.verificarSobreposicoes(al).length, 0); eq(al.linhasG.length, 0); eq(al.linhasP.length, 37);
+    al.overflow.forEach(f => al.linhasP.forEach(l => { const c = l.filter(x => U.sobrepoe(x, f)); ok(!c.every(x => nivel(x) < nivel(f)), 'prioridade furada'); }));
+  }
 });
 
 /* ── runner (suporta testes async) ── */

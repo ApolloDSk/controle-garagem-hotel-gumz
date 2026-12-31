@@ -2,6 +2,10 @@
 
 > A mais nova em cima. Detalhe de cada uma no `RELATORIO-v*.md`.
 
+**v1.5.12** — **preparo para o mapa com 37 vagas iguais** (31/12/2026). Modo "conjunto único", DESLIGADO aqui: neste app o mapa
+continua com 18 pequenas + 14 grandes + 5 extras, sem nenhuma mudança. Quem liga o modo é a aba Reservas do GarageSpot. O
+tamanho "grande" escrito no PDF (GRANDE ou o modelo) passa a ser guardado na reserva. Testes: 361 + 105 + 75.
+
 **v1.5.11** — **nome do hóspede quando o PDF só traz "ACOMPANHANTE1"** (30/12/2026). Em reserva de vários aptos, o Desbravador
 escreve o nome só em um; nos outros o app pegava uma linha técnica da Booking ("Flags: booker_is_genius…"). Agora usa o nome de
 quem está em outro apto da MESMA reserva (mesmo que esse apto seja sem garagem). "TBA…", "SEGUNDO PAX…" e "Room Nights" deixam de
